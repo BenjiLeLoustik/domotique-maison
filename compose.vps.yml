@@ -1,0 +1,21 @@
+# Sur le VPS : docker compose -f compose.vps.yml up -d --build
+# Le port n'est ouvert que sur le VPS lui-même ; son serveur web s'occupe du domaine et du HTTPS.
+name: domotique-maison
+services:
+  app:
+    build: .
+    image: domotique-maison
+    restart: unless-stopped
+    user: "${G_UID:-1000}:${G_GID:-1000}"
+    ports: ["127.0.0.1:8010:8000"]
+    volumes:
+      - ./data:/data
+      - ./cle:/cle
+    environment:
+      DATA_DIR: /data
+      KEY_FILE: /cle/maison.cle
+      TZ: Europe/Paris
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

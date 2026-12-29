@@ -1,0 +1,25 @@
+# Lancé par `g up` : l'outil fournit G_HOST, G_UID et G_GID.
+name: domotique-maison
+services:
+  app:
+    build: .
+    image: domotique-maison
+    restart: unless-stopped
+    user: "${G_UID:-1000}:${G_GID:-1000}"
+    volumes:
+      - ./data:/data
+      - ./cle:/cle
+    environment:
+      DATA_DIR: /data
+      TZ: ${TZ:-Europe/Paris}
+      KEY_FILE: /cle/maison.cle
+    labels:
+      - traefik.enable=true
+      - "traefik.http.routers.domotique-maison.rule=Host(`${G_HOST:-domotique-maison.wsl}`)"
+      - traefik.http.routers.domotique-maison.entrypoints=websecure
+      - traefik.http.services.domotique-maison.loadbalancer.server.port=8000
+    networks: [dev]
+
+networks:
+  dev:
+    external: true

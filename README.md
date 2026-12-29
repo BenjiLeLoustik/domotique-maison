@@ -38,7 +38,10 @@ L'interprétation de la phrase est faite ici.
 
 ## Connexion et données
 
-Le site demande un e-mail et un mot de passe. Créer le compte, ou les changer (déconnecte tous les appareils) :
+À la première visite, le site propose de créer le compte (e-mail et mot de passe). Il n'y en a qu'un : la création se ferme ensuite.
+Le mot de passe et la limitation par adresse IP se règlent dans Paramètres → Compte.
+
+Mot de passe oublié ou adresse IP bloquée : cette commande remplace le compte et lève la limitation.
 
 ```bash
 docker exec -it domotique-maison-app-1 python -m app.compte
@@ -51,6 +54,8 @@ Tout est dans `data/maison.db` (SQLite), chiffré avec `cle/maison.cle`. Sans ce
 sauvegarder les deux, séparément. Le chiffrement protège une copie de la base, pas un serveur entièrement piraté.
 
 ## Mettre sur un VPS
+
+Créer le compte **avant** d'exposer le site, sinon le premier visiteur pourrait le créer à votre place.
 
 `compose.vps.yml` lance l'application sur `127.0.0.1:8010` ; le serveur web du VPS doit servir le domaine en HTTPS vers ce port
 et transmettre `X-Forwarded-For`. Copier le projet avec `data/` et `cle/`, puis `docker compose -f compose.vps.yml up -d --build`.

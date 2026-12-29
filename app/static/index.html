@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Maison</title>
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+  <h1 id="title">Maison</h1>
+  <p id="alert" role="alert" hidden></p>
+  <div id="links"></div>
+  <div id="slider" hidden>
+    <section id="accueil" aria-label="Maison">
+      <div id="climate"></div>
+      <div id="quick"></div>
+      <div id="rooms"></div>
+    </section>
+    <section id="energie" aria-label="Énergie">
+      <div id="dials" class="dials"></div>
+      <div id="loose"></div>
+    </section>
+    <section id="meteo" aria-label="Météo"></section>
+  </div>
+  <section id="compteur" hidden>
+    <a href="#energie" class="back">Retour aux compteurs</a>
+    <div class="now">
+      <div class="panel counter"><div id="meter-dial"></div><div id="meter-index"></div></div>
+      <div id="meter-facts" class="panel"></div>
+    </div>
+    <div id="history"></div>
+    <div id="meter-box"></div>
+  </section>
+  <section id="programmes" hidden>
+    <h2>Créer un programme</h2>
+    <div id="program-new"></div>
+    <h2>Mes programmes</h2>
+    <div id="program-list" class="tiles"></div>
+  </section>
+  <section id="programme" hidden></section>
+  <section id="appareils" hidden>
+    <p class="soft">Le nom et la pièce choisis ici sont ceux que la commande vocale reconnaît.</p>
+    <div class="panel" id="device-settings"></div>
+  </section>
+  <section id="reglages" hidden>
+    <div class="settings">
+      <nav class="menu" aria-label="Rubriques">
+        <a href="#reglages/connexions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg><span><strong>Connexions</strong><small id="menu-connexions"></small></span></a>
+        <a href="#reglages/voix"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg><span><strong>Voix</strong><small id="menu-voix"></small></span></a>
+        <a href="#reglages/meteo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19h10a4 4 0 0 0 .4-8 5.6 5.6 0 0 0-10.7 1.3A3.4 3.4 0 0 0 7 19z"/></svg><span><strong>Météo</strong><small id="menu-meteo"></small></span></a>
+        <a href="#reglages/ecran"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18H5zM11 18h2"/></svg><span><strong>Écran</strong><small id="menu-ecran"></small></span></a>
+        <a href="#reglages/compte"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0"/></svg><span><strong>Compte</strong><small id="menu-compte"></small></span></a>
+      </nav>
+      <div data-part="connexions">
+        <div class="panel brand"><div class="brand-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><div><h2>TaHoma</h2><p class="soft">Volets, lumières et scénarios Somfy</p></div><button type="button" id="add-tahoma">Connecter</button></div><div id="accounts-tahoma"></div></div>
+        <div class="panel brand"><div class="brand-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><div><h2>Shelly</h2><p class="soft">Compteurs d'énergie et relais</p></div><button type="button" id="add-shelly">Connecter</button></div><div id="accounts-shelly"></div></div>
+      </div>
+      <div data-part="voix" hidden>
+        <div class="panel">
+          <h2>Commande vocale</h2>
+          <label class="setting"><span><strong>Écoute permanente</strong><small>L'application attend le mot-clé, sans toucher l'écran.</small></span><input type="checkbox" role="switch" class="switch" id="ear"></label>
+          <label class="setting"><span><strong>Mot-clé</strong><small>À dire avant chaque commande.</small></span><input id="keyword" maxlength="30" autocomplete="off"></label>
+          <label class="setting"><span><strong>Réponse à voix haute</strong><small>L'application répond en parlant.</small></span><input type="checkbox" role="switch" class="switch" id="speak"></label>
+          <p id="ear-state" class="notice" aria-live="polite"></p>
+          <p class="soft note">Pendant l'écoute permanente, le navigateur envoie le son du micro à son service de reconnaissance vocale (Google pour Chrome). Ces réglages ne valent que pour cet écran.</p>
+        </div>
+        <div class="panel">
+          <h2>Essayer une commande</h2>
+          <form id="voice-form" class="row search"><input id="voice-text" autocomplete="off" maxlength="300" aria-label="Commande écrite" placeholder="Écrire une commande" enterkeyhint="send"><button class="primary">Envoyer</button></form>
+          <div class="examples" id="examples"></div>
+        </div>
+      </div>
+      <div data-part="meteo" hidden>
+        <div class="panel"><h2>Commune</h2><div id="place"></div><div id="place-search"></div>
+          <p class="soft note">Prévisions Open-Meteo. Seules la commune et sa position approximative lui sont envoyées.</p></div>
+        <div class="panel"><h2>Température intérieure</h2><div id="indoor"></div></div>
+      </div>
+      <div data-part="ecran" hidden>
+        <div class="panel">
+          <h2>Affichage</h2>
+          <div class="setting"><span><strong>Couleurs</strong><small>Noir sur blanc, ou l'inverse.</small></span><div class="segments" id="theme" role="group" aria-label="Couleurs"><button type="button" value="light">Clair</button><button type="button" value="dark">Sombre</button></div></div>
+          <div class="setting"><span><strong>Plein écran</strong><small>Masque les barres du navigateur.</small></span><button type="button" id="fullscreen">Activer</button></div>
+        </div>
+        <div class="panel">
+          <h2>Veille</h2>
+          <div class="setting"><span><strong>Mettre en veille maintenant</strong><small>Sinon, elle démarre seule après 5 minutes sans activité. Touchez l'écran pour revenir.</small></span><button type="button" id="sleep-now">Mettre en veille</button></div>
+        </div>
+      </div>
+      <div data-part="compte" hidden>
+        <div class="panel">
+          <h2>Mon compte</h2>
+          <div class="setting"><span><strong>Cet appareil</strong><small id="me"></small></span><button type="button" id="logout">Se déconnecter</button></div>
+          <div class="setting"><span><strong>Tous les appareils</strong><small>En cas de tablette perdue ou de doute.</small></span><button type="button" id="logout-all">Tout déconnecter</button></div>
+        </div>
+        <form class="panel" id="password-form">
+          <h2>Changer le mot de passe</h2>
+          <input type="email" id="password-user" autocomplete="username" hidden>
+          <label>Mot de passe actuel<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label>
+          <label>Nouveau mot de passe<input type="password" name="password" autocomplete="new-password" required minlength="12" maxlength="200" placeholder="12 caractères au moins"></label>
+          <label>Confirmer le nouveau<input type="password" name="again" autocomplete="new-password" required maxlength="200"></label>
+          <p class="notice" id="password-state" role="status"></p>
+          <button class="primary">Changer</button>
+          <p class="soft note">Vos autres appareils devront se reconnecter.</p>
+        </form>
+        <form class="panel" id="network-form">
+          <h2>Réseau autorisé</h2>
+          <label class="setting"><span><strong>Limiter à certaines adresses IP</strong><small>Depuis un autre réseau, le site refuse tout, même la page de connexion.</small></span><input type="checkbox" role="switch" class="switch" id="network-on"></label>
+          <div class="setting"><span><strong>Votre adresse actuelle</strong><small id="network-ip"></small></span><button type="button" id="network-add">Ajouter</button></div>
+          <label>Adresses autorisées, une par ligne<textarea id="network-list" rows="3" spellcheck="false" autocapitalize="off"></textarea></label>
+          <p class="notice" id="network-state" role="status"></p>
+          <button class="primary">Enregistrer</button>
+          <p class="soft note" id="network-local" hidden>Cette adresse est locale : réglez plutôt cette option une fois le site sur votre VPS.</p>
+          <p class="soft note">Si votre box change d'adresse, vous serez bloqué aussi. Gardez cette option désactivée si vous utilisez le site en 4G.</p>
+        </form>
+      </div>
+    </div>
+  </section>
+</main>
+<footer>
+  <div class="tools">
+    <button type="button" id="mic" aria-label="Commander à la voix" aria-pressed="false" title="Commander à la voix">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <button type="button" id="invert" aria-label="Inverser noir et blanc" title="Inverser noir et blanc">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path class="solid" d="M12 3.5a8.5 8.5 0 0 1 0 17z"/></svg>
+    </button>
+  </div>
+  <nav aria-label="Écrans">
+    <a href="#accueil"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg><span>Maison</span></a>
+    <a href="#energie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6z"/></svg><span>Énergie</span></a>
+    <a href="#meteo"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.2"/><path d="M9 2.5v1M3 8.5h1M4.8 4.3l.7.7M13.2 4.3l-.7.7M8 19.5h9a3.7 3.7 0 0 0 .3-7.4 5 5 0 0 0-9.5 1.2A3.2 3.2 0 0 0 8 19.5z"/></svg><span>Météo</span></a>
+  </nav>
+  <div class="tools end">
+    <a href="#appareils" aria-label="Liste des appareils"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.5M4 12h.5M4 18h.5"/></svg><span>Appareils</span></a>
+    <a href="#reglages" aria-label="Paramètres"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Paramètres</span></a>
+  </div>
+</footer>
+
+<div id="voice-reply" aria-live="polite"></div>
+
+<dialog id="veille" aria-label="Veille, touchez pour revenir"><div id="veille-dials" class="dials"></div></dialog>
+<dialog id="edit" aria-labelledby="edit-title"><form method="dialog" id="edit-form"></form></dialog>
+<dialog id="account" aria-labelledby="account-title">
+  <form id="account-form">
+    <h2 id="account-title">Ajouter un compte</h2>
+    <label>Type de connexion
+      <select name="type" id="account-type">
+        <option value="tahoma_cloud">TaHoma, avec le compte Somfy</option>
+        <option value="tahoma_local">TaHoma, en direct sur la box</option>
+        <option value="shelly_account">Shelly Cloud Control (e-mail et mot de passe)</option>
+        <option value="shelly_cloud">Shelly, avec serveur et clé cloud</option>
+        <option value="shelly_local">Shelly, en direct sur le réseau</option>
+      </select>
+    </label>
+    <p id="account-help" class="soft"></p>
+    <div id="account-fields"></div>
+    <p id="account-error" class="error" role="alert" hidden></p>
+    <div class="row end">
+      <button type="button" id="account-cancel">Annuler</button>
+      <button class="primary" id="account-submit">Se connecter</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

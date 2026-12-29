@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Connexion</title>
+<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="/manifest.json">
+<link rel="stylesheet" href="/style.css">
+<script src="/connexion.js" defer></script>
+</head>
+<body class="login">
+<form id="login" class="panel" method="post">
+  <img src="/icon.svg" alt="" width="64" height="64">
+  <h1>Maison</h1>
+  <p id="intro" class="soft" hidden>Première visite : créez le compte de la maison. Il n'y en a qu'un, partagé par vos appareils.</p>
+  <label>E-mail<input type="email" name="email" autocomplete="username" required autofocus></label>
+  <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required maxlength="200"></label>
+  <label id="again" hidden>Confirmer le mot de passe<input type="password" name="again" autocomplete="new-password" maxlength="200"></label>
+  <p id="error" class="error" role="alert"></p>
+  <button class="primary">Se connecter</button>
+</form>
+</body>
+</html>
