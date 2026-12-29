@@ -23,7 +23,9 @@ class Db:
             private(path)
         self.sql = sqlite3.connect(path, timeout=5, isolation_level=None, check_same_thread=False)
         self.sql.execute("CREATE TABLE IF NOT EXISTS docs (name TEXT PRIMARY KEY, value BLOB NOT NULL)")
-        self.sql.execute("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, expires REAL NOT NULL)")
+        self.sql.execute("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, expires REAL NOT NULL, user TEXT NOT NULL DEFAULT '')")
+        if "user" not in [c[1] for c in self.sql.execute("PRAGMA table_info(sessions)")]:
+            self.sql.execute("ALTER TABLE sessions ADD COLUMN user TEXT NOT NULL DEFAULT ''")
         key = Path(os.environ.get("KEY_FILE") or self.folder / "maison.cle")
         if not key.exists():
             if self.sql.execute("SELECT 1 FROM docs").fetchone():
@@ -44,26 +46,18 @@ class Db:
         blob = self.box.encrypt(json.dumps(value, ensure_ascii=False).encode())
         self.sql.execute("INSERT OR REPLACE INTO docs VALUES (?, ?)", (name, blob))
 
-    def take_over(self, name: str, old: str) -> None:
-        """Reprend un ancien fichier JSON, puis le retire une fois la copie chiffrée relue."""
-        path = self.folder / old
-        if not path.exists() or self.read(name) is not None:
-            return
-        value = json.loads(path.read_text())
-        self.write(name, value)
-        if self.read(name) == value:
-            path.unlink()
+    def delete(self, name: str) -> None:
+        self.sql.execute("DELETE FROM docs WHERE name = ?", (name,))
 
-    def open_session(self, token: str, expires: float) -> None:
+    def open_session(self, token: str, expires: float, user: str) -> None:
         self.sql.execute("DELETE FROM sessions WHERE expires < ?", (time.time(),))
-        self.sql.execute("INSERT OR REPLACE INTO sessions VALUES (?, ?)", (token, expires))
+        self.sql.execute("INSERT OR REPLACE INTO sessions (token, expires, user) VALUES (?, ?, ?)", (token, expires, user))
 
-    def session(self, token: str) -> float | None:
-        row = self.sql.execute("SELECT expires FROM sessions WHERE token = ? AND expires > ?", (token, time.time())).fetchone()
-        return row and row[0]
+    def session(self, token: str) -> tuple[float, str] | None:
+        return self.sql.execute("SELECT expires, user FROM sessions WHERE token = ? AND expires > ?", (token, time.time())).fetchone()
 
-    def close_sessions(self, token: str | None = None) -> None:
-        if token:
-            self.sql.execute("DELETE FROM sessions WHERE token = ?", (token,))
-        else:
-            self.sql.execute("DELETE FROM sessions")
+    def close_session(self, token: str) -> None:
+        self.sql.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+    def close_sessions(self, user: str) -> None:
+        self.sql.execute("DELETE FROM sessions WHERE user = ?", (user,))

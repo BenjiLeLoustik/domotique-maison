@@ -38,13 +38,14 @@ L'interprétation de la phrase est faite ici.
 
 ## Connexion et données
 
-À la première visite, le site propose de créer le compte (e-mail et mot de passe). Il n'y en a qu'un : la création se ferme ensuite.
-Le mot de passe et la limitation par adresse IP se règlent dans Paramètres → Compte.
+Chacun crée son compte sur le site : il obtient sa propre maison, séparée des autres (comptes TaHoma et Shelly, programmes, météo).
+Le propriétaire peut inviter d'autres personnes (Paramètres → Compte) : elles pilotent sa maison, sans gérer les connexions ni les invités.
+Une personne = une maison. La limitation par adresse IP ne vise que les nouveaux appareils de la maison concernée.
 
-Mot de passe oublié ou adresse IP bloquée : cette commande remplace le compte et lève la limitation.
+Mot de passe oublié : l'administrateur du serveur obtient un lien pour en choisir un autre (ne crée aucun compte) :
 
 ```bash
-docker exec -it domotique-maison-app-1 python -m app.compte
+docker exec -it domotique-maison-app-1 python -m app.secours
 ```
 
 Un appareil reste connecté 90 jours après sa dernière utilisation. Après 5 échecs, une adresse attend 15 minutes.
@@ -55,12 +56,10 @@ sauvegarder les deux, séparément. Le chiffrement protège une copie de la base
 
 ## Mettre sur un VPS
 
-Créer le compte **avant** d'exposer le site, sinon le premier visiteur pourrait le créer à votre place.
-
 `compose.vps.yml` lance l'application sur `127.0.0.1:8010` ; le serveur web du VPS doit servir le domaine en HTTPS vers ce port
 et transmettre `X-Forwarded-For`. Copier le projet avec `data/` et `cle/`, puis `docker compose -f compose.vps.yml up -d --build`.
 Arrêter ensuite l'application locale, sinon les programmes automatiques partiraient deux fois.
-Seules les connexions cloud (TaHoma et Shelly) marchent depuis un VPS, pas les adresses locales.
+`LOCAL_DEVICES` doit y rester désactivé, sinon un inconnu pourrait viser le réseau interne du serveur. Seules les connexions cloud (TaHoma et Shelly) marchent depuis un VPS, pas les adresses locales.
 
 ## Tests
 

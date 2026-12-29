@@ -833,7 +833,7 @@ const KINDS = { cover: "Volet ou store", light: "Lumière", switch: "Prise ou in
 const FIELD_NAMES = { allowed: "Adresses autorisées", current: "Mot de passe actuel", code: "Autorisation Shelly", username: "Identifiant", password: "Mot de passe", host: "Adresse IP", pin: "Code PIN", token: "Jeton", server: "Serveur", auth_key: "Clé", device_ids: "Identifiants" };
 const FORMS = {
   tahoma_cloud: {
-    help: "Les identifiants de l'application TaHoma. Ils sont enregistrés uniquement sur cet ordinateur.",
+    help: "Les identifiants de l'application TaHoma. Ils sont enregistrés chiffrés.",
     fields: [["username", "Adresse e-mail Somfy", "email", true], ["password", "Mot de passe", "password", true]],
   },
   tahoma_local: {
@@ -913,7 +913,7 @@ async function shellyReturn() {
 const brandOf = (type) => (type.startsWith("shelly") ? "shelly" : "tahoma");
 function openAccount(brand) {
   const options = [...$("account-type").options];
-  for (const o of options) o.hidden = o.disabled = brandOf(o.value) !== brand;
+  for (const o of options) o.hidden = o.disabled = brandOf(o.value) !== brand || (o.value.endsWith("_local") && !me.local);
   $("account-type").value = options.find((o) => !o.disabled).value;
   $("account-title").textContent = brand === "shelly" ? "Connecter Shelly" : "Connecter TaHoma";
   renderForm();
@@ -922,13 +922,49 @@ function openAccount(brand) {
 for (const brand of ["tahoma", "shelly"]) $(`add-${brand}`).addEventListener("click", () => openAccount(brand));
 $("account-cancel").addEventListener("click", () => $("account").close());
 const PARTS = ["connexions", "voix", "meteo", "ecran", "compte"];
-api("/api/me", undefined, "GET").then(({ email, ip, local, network }) => {
-  $("me").textContent = $("menu-compte").textContent = $("password-user").value = email;
-  $("network-ip").textContent = ip;
-  $("network-local").hidden = !local;
-  $("network-on").checked = network.on;
-  $("network-list").value = network.allowed.join("\n");
-}, () => {});
+let me = { owner: false, local: false };
+function loadMe() {
+  return api("/api/me", undefined, "GET").then((found) => {
+    me = found;
+    $("me").textContent = $("menu-compte").textContent = $("password-user").value = me.email;
+    $("people").hidden = $("network-form").hidden = !me.owner;
+    $("leave-text").textContent = me.owner
+      ? "Votre maison est effacée avec vous : connexions TaHoma et Shelly, programmes, historique d'énergie, et accès des personnes invitées. C'est irréversible."
+      : "Vous n'aurez plus accès à cette maison. C'est irréversible.";
+    if (me.owner) {
+      $("network-ip").textContent = me.ip;
+      $("network-on").checked = me.network.on;
+      $("network-list").value = me.network.allowed.join("\n");
+      showMembers();
+    }
+    render();
+  }, () => {});
+}
+function showMembers() {
+  $("members").replaceChildren(...me.members.map((m) => setting(m.email, "Peut piloter la maison", el("button", {
+    type: "button", "aria-label": `Retirer ${m.email}`, onclick: () => {
+      if (confirm(`Retirer l'accès de ${m.email} ?`)) api(`/api/members/${m.id}`, undefined, "DELETE").then(() => { me.members = me.members.filter((x) => x !== m); showMembers(); }, (e) => alertUser(e.message));
+    },
+  }, "Retirer"))));
+}
+$("invite").addEventListener("click", async () => {
+  try {
+    const { token } = await api("/api/invite", {});
+    $("invite-link").value = `${location.origin}/connexion#invitation=${token}`;
+    $("invite-box").hidden = false;
+    $("invite-state").textContent = "Lien prêt. Envoyez-le uniquement à la personne concernée.";
+  } catch (e) { $("invite-state").textContent = e.message; }
+});
+$("invite-copy").addEventListener("click", () => {
+  $("invite-link").select();
+  navigator.clipboard.writeText($("invite-link").value).then(() => { $("invite-state").textContent = "Lien copié."; },
+    () => { $("invite-state").textContent = "Copie refusée par le navigateur : le lien est sélectionné, copiez-le à la main."; });
+});
+$("leave-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!confirm("Supprimer définitivement ce compte ?")) return;
+  try { await api("/api/leave", { current: e.target.current.value }); location.replace("/connexion"); } catch (err) { $("leave-state").textContent = err.message; }
+});
 const addresses = () => $("network-list").value.split(/[\s,;]+/).filter(Boolean);
 $("network-add").addEventListener("click", () => {
   $("network-list").value = [...new Set([...addresses(), $("network-ip").textContent])].join("\n");
@@ -949,10 +985,10 @@ submitTo("password", "/api/password", (form) => {
   return { current: form.current.value, password: form.password.value };
 }, (form) => { form.reset(); $("password-user").value = $("me").textContent; return "Mot de passe changé."; });
 submitTo("network", "/api/network", () => ({ on: $("network-on").checked, allowed: addresses() }),
-  () => ($("network-on").checked ? "Seules ces adresses ont accès au site." : "Enregistré. Toutes les adresses ont accès, avec le mot de passe."));
+  () => ($("network-on").checked ? "Enregistré. Les nouveaux appareils devront se connecter depuis ces adresses." : "Enregistré. Connexion possible depuis partout, avec le mot de passe."));
 const logout = (query = "") => api(`/api/logout${query}`, {}).then(() => location.replace("/connexion"), (e) => alertUser(e.message));
 $("logout").addEventListener("click", () => logout());
-$("logout-all").addEventListener("click", () => { if (confirm("Déconnecter tous les appareils, y compris celui-ci ?")) logout("?everywhere=true"); });
+$("logout-all").addEventListener("click", () => { if (confirm("Déconnecter tous vos appareils, y compris celui-ci ? Si le réseau est limité, il faudra vous reconnecter depuis une adresse autorisée.")) logout("?everywhere=true"); });
 let part = "connexions";
 function setText(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
 function openPart(id) {
@@ -970,8 +1006,9 @@ function renderSettings() {
   for (const brand of ["tahoma", "shelly"]) {
     const list = state.accounts.filter((a) => brandOf(a.type) === brand);
     setText(`add-${brand}`, list.length ? "Ajouter un compte" : "Connecter");
+    $(`add-${brand}`).hidden = !me.owner;
     $(`add-${brand}`).classList.toggle("primary", !list.length);
-    paint(`accounts-${brand}`, list, () => list.map(accountLine));
+    paint(`accounts-${brand}`, [me.owner, list], () => list.map(accountLine));
   }
   paint("place", [w?.place, w?.temperature], () => (w ? [setting(w.place, w.temperature === null ? "Lecture en cours" : `${fmt(w.temperature)} °C en ce moment`,
     el("button", { type: "button", "aria-label": "Retirer la commune", onclick: () => api("/api/place", undefined, "DELETE").then(refresh, (e) => alertUser(e.message)) }, "Retirer"))] : []));
@@ -986,7 +1023,7 @@ function accountLine(a) {
   return el("div", { class: "setting" },
     el("span", {}, el("strong", {}, el("span", { class: `dot ${a.status}` }), a.status === "ok" ? `Connecté, ${plural(a.devices, "appareil", "appareils")}` : STATUS[a.status]),
       el("small", {}, [a.label, a.detail].filter(Boolean).join(" · ")), a.error && el("small", { class: "error" }, a.error)),
-    el("div", { class: "row" },
+    me.owner && el("div", { class: "row" },
       a.status === "error" && el("button", { type: "button", class: "primary", onclick: () => api(`/api/accounts/${a.id}/reconnect`, {}).then(refresh, (e) => alertUser(e.message)) }, "Reconnecter"),
       el("button", {
         type: "button", "aria-label": `Retirer ${a.label}`, onclick: () => {
@@ -1335,6 +1372,7 @@ $("invert").addEventListener("click", () => setTheme(dark() ? "light" : "dark"))
 $("theme").addEventListener("click", (e) => { if (e.target.value) setTheme(e.target.value); });
 document.addEventListener("fullscreenchange", () => { $("fullscreen").textContent = document.fullscreenElement ? "Quitter" : "Activer"; });
 applyTheme();
+loadMe();
 shellyReturn();
 navigate();
 refresh();

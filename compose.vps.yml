@@ -14,6 +14,7 @@ services:
     environment:
       DATA_DIR: /data
       KEY_FILE: /cle/maison.cle
+      SITE: https://ma-maison.neophp.fr
       TZ: Europe/Paris
     read_only: true
     tmpfs: [/tmp]

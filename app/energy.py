@@ -20,10 +20,9 @@ def hour_key(ts: float) -> str:
 
 
 class Energy:
-    def __init__(self, folder: str):
-        self.db = Db(folder)
-        self.db.take_over("energie", "energie.json")
-        self.data: dict[str, dict] = self.db.read("energie") or {}
+    def __init__(self, db: Db, home: str):
+        self.db, self.name = db, f"energie:{home}"
+        self.data: dict[str, dict] = self.db.read(self.name) or {}
         self.live: dict[str, deque] = {}
         self._saved = time.time()
 
@@ -62,7 +61,7 @@ class Energy:
 
     def save(self) -> None:
         self._saved = time.time()
-        self.db.write("energie", self.data)
+        self.db.write(self.name, self.data)
 
     def adopt(self, old: str, new: str) -> None:
         if old in self.data:

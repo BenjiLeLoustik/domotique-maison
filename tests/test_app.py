@@ -1,3 +1,4 @@
+import time
 import asyncio
 import base64
 import json
@@ -12,6 +13,8 @@ from pyoverkiz.converter import converter
 from pyoverkiz.models import Setup
 
 from app import main, voice
+from app.auth import Auth, mark, matches, secret
+from app.db import Db
 from app.energy import Energy
 from app.hub import Hub, Link
 from app.providers import AuthError, ProviderError, ShellyAccount, ShellyCloud, ShellyLocal, Unconfirmed, server_of
@@ -197,7 +200,7 @@ def test_energy(tmp_path):
     assert hours == {"2026-12-28T00": 15.0, "2026-12-28T13": 100.0}  # heure de Paris
     with pytest.raises(ProviderError):
         read_history("Another file transfer is in progress!")
-    e = Energy(str(tmp_path))
+    e = Energy(Db(str(tmp_path)), "h")
     now = datetime(2026, 12, 29, 9, 30, tzinfo=UTC).timestamp()
     e.merge("k", hours)
     e.observe("k", {"power": 50, "energy": 1000}, now - 20)
@@ -213,7 +216,7 @@ def test_energy(tmp_path):
     assert len(month["bars"]) == 31 and month["bars"][27][1] == 115 and month["total"] == 157
     assert year["total"] == 900 and year["first"] == "2025-02" and len(year["bars"]) == 12
     e.save()
-    assert Energy(str(tmp_path)).report("k", now)["yesterday"] == 115
+    assert Energy(Db(str(tmp_path)), "h").report("k", now)["yesterday"] == 115
 
 
 def test_shelly_cloud():
@@ -275,12 +278,18 @@ def test_shelly_local_both_generations():
     assert seen[-1] == ("/relay/0", b"turn=on")
 
 
-def sign_in(c):
-    main.auth.set_user("Moi@Exemple.fr", "un long mot de passe")
-    c.headers["X-Domotique"] = "1"
-    r = c.post("/api/login", json={"email": "moi@exemple.fr", "password": "un long mot de passe"})
-    assert r.status_code == 200
-    return r
+PW = "un long mot de passe"
+
+
+def visitor(ip="1.2.3.4"):
+    """Un navigateur de plus, sur la même application déjà démarrée."""
+    c = TestClient(main.app, base_url="https://testserver", follow_redirects=False)
+    c.headers.update({"X-Domotique": "1", "X-Forwarded-For": ip})
+    return c
+
+
+def sign_up(c, email="moi@exemple.fr", **more):
+    return c.post("/api/register", json={"email": email, "password": PW, **more})
 
 
 def test_login(tmp_path, monkeypatch):
@@ -291,79 +300,126 @@ def test_login(tmp_path, monkeypatch):
         assert c.get("/").headers["location"] == "/connexion"
         for path in ("/healthz", "/connexion", "/connexion.js", "/style.css"):
             assert c.get(path).status_code == 200
-        c.headers["X-Domotique"] = "1"
-        assert c.post("/api/command", json={}).status_code == 401
-        assert c.post("/api/login", json={"email": "a@b.fr", "password": "x"}).status_code == 409
-        cookie = sign_in(c).headers["set-cookie"].lower()
-        assert all(x in cookie for x in ("__host-maison=", "secure", "httponly", "samesite=lax", "path=/"))
+        c.headers.update({"X-Domotique": "1", "X-Forwarded-For": "1.2.3.4"})
+        for path in ("command", "scene", "accounts", "programs", "place", "override", "voice", "invite", "network", "leave", "password", "logout"):
+            assert c.post(f"/api/{path}", json={}).status_code == 401, path
+        assert sign_up(c, "moi").status_code == 422
+        assert c.post("/api/register", json={"email": "a@b.fr", "password": "court"}).status_code == 422
+        r = sign_up(c, "Moi@Exemple.fr")
+        cookie = r.headers["set-cookie"].lower()
+        assert r.status_code == 201 and all(x in cookie for x in ("__host-maison=", "secure", "httponly", "samesite=lax", "path=/"))
         assert c.get("/").status_code == 200 and c.get("/api/me").json()["email"] == "moi@exemple.fr"
         token = c.cookies["__Host-maison"]
         assert token.encode() not in (tmp_path / "maison.db").read_bytes()
         main.auth.db.sql.execute("UPDATE sessions SET expires = expires - 172800")
         assert "set-cookie" in c.get("/api/state").headers and "set-cookie" not in c.get("/api/state").headers
-        assert c.post("/api/logout").status_code == 200
-        assert c.get("/api/state", headers={"Cookie": f"__Host-maison={token}"}).status_code == 401
-        sign_in(c)
-        main.auth.set_user("moi@exemple.fr", "un autre mot de passe")
-        assert c.get("/api/state").status_code == 401
-        bad = {"email": "moi@exemple.fr", "password": "faux"}
-        for n in range(5):
-            assert c.post("/api/login", json=bad, headers={"X-Forwarded-For": f"9.9.9.{n}, 1.2.3.4"}).status_code == 401
-        good = {"email": "moi@exemple.fr", "password": "un autre mot de passe"}
-        assert c.post("/api/login", json=good, headers={"X-Forwarded-For": "1.2.3.4"}).status_code == 429
-        assert c.post("/api/login", json=good, headers={"X-Forwarded-For": "5.6.7.8"}).status_code == 200
-
-
-def test_account_from_site(tmp_path, monkeypatch):
-    monkeypatch.setenv("DATA_DIR", str(tmp_path))
-    with TestClient(main.app, base_url="https://testserver") as c:
-        c.headers.update({"X-Domotique": "1", "X-Forwarded-For": "1.2.3.4"})
-        first = {"email": "moi@exemple.fr", "password": "un long mot de passe"}
-        assert c.get("/api/login").json() == {"account": False}
-        for bad in ({**first, "email": "moi"}, {**first, "password": "court"}):
-            assert c.post("/api/register", json=bad).status_code == 422
-        assert c.post("/api/register", json=first).status_code == 201 and c.get("/api/state").status_code == 200
-        assert c.get("/api/login").json() == {"account": True}
-        assert c.post("/api/register", json={**first, "email": "intrus@exemple.fr"}).status_code == 409
-        old = {"Cookie": f"__Host-maison={c.cookies['__Host-maison']}"}
+        # Changer le mot de passe déconnecte les autres appareils, pas celui-ci
+        other = visitor()
+        assert other.post("/api/login", json={"email": "moi@exemple.fr", "password": PW}).status_code == 200
         assert c.post("/api/password", json={"current": "faux", "password": "encore un long"}).status_code == 400
-        assert c.post("/api/password", json={"current": first["password"], "password": "encore un long"}).status_code == 200
-        assert c.get("/api/me").json()["email"] == "moi@exemple.fr"
-        fresh = c.cookies["__Host-maison"]
-        c.cookies.clear()
-        assert c.get("/api/state", headers=old).status_code == 401
-        assert c.post("/api/password", json={"current": "x", "password": "encore un long"}).status_code == 401
-        assert c.post("/api/network", json={"on": False, "allowed": []}).status_code == 401
-        c.headers["Cookie"] = f"__Host-maison={fresh}"
-        assert c.post("/api/network", json={"on": True, "allowed": ["9.9.9.9"]}).status_code == 400
+        assert c.post("/api/password", json={"current": PW, "password": "encore un long"}).status_code == 200
+        assert c.get("/api/state").status_code == 200 and other.get("/api/state").status_code == 401
+        token = c.cookies["__Host-maison"]
+        assert c.post("/api/logout").status_code == 200
+        assert visitor().get("/api/state", headers={"Cookie": f"__Host-maison={token}"}).status_code == 401
+        good, bad = ({"email": "moi@exemple.fr", "password": p} for p in ("encore un long", "faux"))
+        for n in range(5):
+            assert other.post("/api/login", json=bad, headers={"X-Forwarded-For": f"9.9.9.{n}, 1.2.3.4"}).status_code == 401
+        assert other.post("/api/login", json=good).status_code == 429
+        assert other.post("/api/login", json=good, headers={"X-Forwarded-For": "5.6.7.8"}).status_code == 200
+        codes = [sign_up(visitor("7.7.7.7"), f"x{n}@b.fr").status_code for n in range(6)]
+        assert codes == [201] * 5 + [429]
+
+
+def test_homes_are_isolated(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with TestClient(main.app, base_url="https://testserver") as a:
+        a.headers.update({"X-Domotique": "1", "X-Forwarded-For": "1.1.1.1"})
+        b, guest = visitor("2.2.2.2"), visitor("3.3.3.3")
+        assert sign_up(a, "a@b.fr").status_code == 201 and sign_up(b, "b@b.fr").status_code == 201
+        assert sign_up(visitor(), "A@b.fr").status_code == 409
+        assert a.post("/api/accounts", json={"type": "demo"}).status_code == 201
+        state = a.get("/api/state").json()
+        device, account = state["devices"][0]["id"], state["accounts"][0]["id"]
+        light = next(d["id"] for d in state["devices"] if d["kind"] == "light")
+        program = a.post("/api/programs", json={"name": "Nuit", "steps": [{"device": light, "action": "off"}]}).json()["id"]
+        # B ne doit rien voir ni commander chez A
+        seen = b.get("/api/state").json()
+        assert not (seen["devices"] or seen["accounts"] or seen["programs"] or seen["scenes"] or seen["weather"])
+        assert b.get("/api/energy").json() in ({}, [])
+        assert b.post("/api/command", json={"devices": [light], "action": "off"}).status_code in (400, 404)
+        assert b.post("/api/scene", json={"id": f"prog:{program}"}).status_code in (400, 404)
+        assert b.get(f"/api/history?id={device}&unit=day&at=2026-01-01").status_code == 404
+        assert b.delete(f"/api/accounts/{account}").status_code == 404
+        assert b.post(f"/api/accounts/{account}/reconnect").status_code == 404
+        b.delete(f"/api/programs/{program}")
+        assert b.post("/api/override", json={"device": device, "name": "x", "kind": "light"}).status_code == 404
+        assert len(a.get("/api/state").json()["programs"]) == 1
+        # Invitation : à usage unique, droits limités
+        token = a.post("/api/invite").json()["token"]
+        assert sign_up(guest, "g@b.fr", invitation="invente").status_code == 410
+        assert sign_up(guest, "g@b.fr", invitation=token).status_code == 201
+        assert sign_up(visitor("4.4.4.4"), "h@b.fr", invitation=token).status_code == 410
+        assert len(guest.get("/api/state").json()["devices"]) == len(state["devices"])
+        assert guest.post("/api/command", json={"devices": [light], "action": "off"}).status_code == 200
+        assert guest.post("/api/invite").status_code == 403 and guest.delete(f"/api/accounts/{account}").status_code == 403
+        assert guest.post("/api/network", json={"on": False, "allowed": []}).status_code == 403
+        assert "members" not in guest.get("/api/me").json()
+        member = a.get("/api/me").json()["members"][0]["id"]
+        assert b.delete(f"/api/members/{member}").status_code == 404
+        assert a.delete(f"/api/members/{member}").status_code == 200 and guest.get("/api/state").status_code == 401
+        # Réseau limité : seulement pour cette maison, seulement les nouveaux appareils
         for bad in ("abc", "0.0.0.0/0", "::/0"):
-            assert c.post("/api/network", json={"on": True, "allowed": [bad]}).status_code == 422
-        assert c.post("/api/network", json={"on": True, "allowed": ["1.2.3.4", "2001:db8:1:2::5/64"]}).status_code == 200
-        assert c.get("/api/me").json()["network"] == {"on": True, "allowed": ["1.2.3.4", "2001:db8:1:2::/64"]}
-        for ip, status in (("1.2.3.4", 200), ("2001:db8:1:2:aaaa::1", 200), ("::ffff:1.2.3.4", 200), ("1.2.3.5", 403), ("1.2.3.4, 8.8.8.8", 403), ("n'importe", 403)):
-            assert c.get("/api/state", headers={"X-Forwarded-For": ip}).status_code == status, ip
-        assert c.get("/connexion", headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 403
-        assert c.get("/healthz", headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 200
+            assert a.post("/api/network", json={"on": True, "allowed": [bad]}).status_code == 422
+        assert a.post("/api/network", json={"on": True, "allowed": []}).status_code == 400
+        assert a.post("/api/network", json={"on": True, "allowed": ["1.1.1.1", "2001:db8:1:2::5/64"]}).status_code == 200
+        assert a.get("/api/state", headers={"X-Forwarded-For": "8.8.8.8"}).status_code == 200
+        for ip, code in (("1.1.1.1", 200), ("2001:db8:1:2:a::1", 200), ("::ffff:1.1.1.1", 200), ("1.1.1.1, 8.8.8.8", 403), ("rien", 403)):
+            assert visitor(ip).post("/api/login", json={"email": "a@b.fr", "password": PW}).status_code == code, ip
+        assert visitor("8.8.8.8").post("/api/login", json={"email": "b@b.fr", "password": PW}).status_code == 200
+        # Adresses locales refusées par défaut
+        assert b.post("/api/accounts", json={"type": "shelly_local", "host": "172.17.0.1"}).status_code == 400
+        # Mot de passe oublié
+        uid, user = main.auth.find("b@b.fr")
+        link = main.auth.make_link("reset", user["home"], 3600, uid)
+        assert sign_up(visitor(), "z@b.fr", invitation=link).status_code == 410
+        assert visitor().post("/api/reset", json={"token": link, "password": "tout nouveau mot"}).status_code == 200
+        assert b.get("/api/state").status_code == 401 and visitor().post("/api/reset", json={"token": link, "password": "tout nouveau mot"}).status_code == 410
+        # Suppression : la maison disparaît de la base
+        home = main.auth.find("a@b.fr")[1]["home"]
+        assert a.post("/api/leave", json={"current": "faux"}).status_code == 400
+        assert a.post("/api/leave", json={"current": PW}).status_code == 200 and a.get("/api/state").status_code == 401
+        assert home not in main.houses
+        assert not [n for (n,) in main.auth.db.sql.execute("SELECT name FROM docs") if home in n]
 
 
 def test_encrypted_database(tmp_path, monkeypatch):
-    (tmp_path / "config.json").write_text(json.dumps({"accounts": [{"id": "a", "password": "tres-secret"}]}))
-    (tmp_path / "energie.json").write_text(json.dumps({"k": {"hours": {}, "last": None}}))
-    assert Store(str(tmp_path)).accounts[0]["password"] == "tres-secret" and "k" in Energy(str(tmp_path)).data
-    assert sorted(f.name for f in tmp_path.iterdir()) == ["maison.cle", "maison.db"]
+    # Reprise de la version à une seule maison, appareils connectés compris
+    db = Db(str(tmp_path))
+    db.write("config", {"accounts": [{"id": "a", "password": "tres-secret"}]})
+    db.write("energie", {"k": {"hours": {}, "last": None}})
+    db.write("network", {"on": True, "allowed": ["1.1.1.1"]})
+    db.write("user", {"email": "moi@exemple.fr", **secret(PW)})
+    db.open_session(mark("jeton"), time.time() + 99999, "")
+    auth = Auth(db)
+    user, _ = auth.check("jeton")
+    assert user["email"] == "moi@exemple.fr" and user["owner"] and matches(user, PW)
+    assert Store(db, user["home"]).accounts[0]["password"] == "tres-secret" and "k" in Energy(db, user["home"]).data
+    assert auth.network(user["home"])["on"] and db.read("user") is None and db.read("config") is None
+    assert Auth(Db(str(tmp_path))).homes() == {user["home"]}
     assert b"tres-secret" not in (tmp_path / "maison.db").read_bytes()
-    assert Store(str(tmp_path)).accounts[0]["id"] == "a"
     assert all(stat.S_IMODE(f.stat().st_mode) == 0o600 for f in tmp_path.iterdir())
     (tmp_path / "maison.cle").rename(tmp_path / "ailleurs")
     with pytest.raises(RuntimeError):  # surtout ne pas créer une nouvelle clé
-        Store(str(tmp_path))
+        Db(str(tmp_path))
     assert not (tmp_path / "maison.cle").exists()
 
 
 def test_api(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     with TestClient(main.app, base_url="https://testserver") as c:
-        sign_in(c)
+        c.headers["X-Domotique"] = "1"
+        assert sign_up(c).status_code == 201
         del c.headers["X-Domotique"]
         assert c.post("/api/accounts", json={"type": "demo"}).status_code == 403
         c.headers["X-Domotique"] = "1"
@@ -484,7 +540,7 @@ def test_shelly_cloud_history(tmp_path):
 
     async def go():
         account = {"id": "a", "type": "shelly_account", "server": "s.shelly.cloud", "code": "c"}
-        hub = Hub(Store(str(tmp_path)), Energy(str(tmp_path)))
+        hub = Hub(Store(Db(str(tmp_path)), "h"), Energy(Db(str(tmp_path)), "h"))
         hub.links["a"] = Link(account, ShellyAccount(account, httpx.MockTransport(handler)))
         for _ in range(2):  # la seconde fois vient de la mémoire
             r = await hub.history("a:box/emeter/1", "month", "2024-02")
@@ -503,7 +559,7 @@ def test_hub_follows_slow_devices(tmp_path, monkeypatch):
             raise ProviderError("hors ligne") if self.fail else Unconfirmed("lent")
 
     async def go():
-        hub = Hub(Store(str(tmp_path)), Energy(str(tmp_path)))
+        hub = Hub(Store(Db(str(tmp_path)), "h"), Energy(Db(str(tmp_path)), "h"))
         old, new = Slow({"id": "a", "type": "shelly_cloud"}), Slow({"id": "b", "type": "shelly_cloud"})
         hub.links["a"] = Link(old.config, old)
         hub.store.overrides["a:s2"] = {"name": "Ballon", "room": "", "kind": "switch", "hidden": False}
@@ -541,7 +597,7 @@ def test_programs(tmp_path):
                 raise ProviderError("en panne.")
 
     async def go():
-        hub = Hub(Store(str(tmp_path)), Energy(str(tmp_path)))
+        hub = Hub(Store(Db(str(tmp_path)), "h"), Energy(Db(str(tmp_path)), "h"))
         for i in "ab":
             hub.links[i] = Link({"id": i, "type": "demo"}, House({"id": i, "type": "demo"}))
             hub.links[i].status = "ok"
@@ -574,7 +630,7 @@ def test_programs(tmp_path):
         assert hub.due(at(28, 7, 30, 3), at(28, 7, 30, 8)) == []
         assert hub.due(at(30, 7, 29, 58), at(30, 7, 30, 3)) == []  # mercredi
         assert hub.due(at(28, 1, 0), at(28, 7, 33)) == [one] and hub.due(at(28, 1, 0), at(28, 9, 0)) == []
-        assert Store(str(tmp_path)).programs[0]["name"] == "Bonne nuit"
+        assert Store(Db(str(tmp_path)), "h").programs[0]["name"] == "Bonne nuit"
         hub.delete_program(one)
         assert not hub.programs()
     asyncio.run(go())
@@ -591,7 +647,7 @@ def test_weather(tmp_path):
             "daily": {"time": ["2026-12-29"], "temperature_2m_max": [4.5]}})
 
     async def go():
-        w = Weather(Store(str(tmp_path)), httpx.MockTransport(handler))
+        w = Weather(Store(Db(str(tmp_path)), "h"), httpx.MockTransport(handler))
         assert w.report() is None
         found = (await w.search("lyon"))[0]
         await w.choose({k: found[k] for k in ("name", "latitude", "longitude")})

@@ -13,6 +13,8 @@ services:
       DATA_DIR: /data
       TZ: ${TZ:-Europe/Paris}
       KEY_FILE: /cle/maison.cle
+      SITE: https://${G_HOST:-domotique-maison.wsl}
+      LOCAL_DEVICES: "1"
     labels:
       - traefik.enable=true
       - "traefik.http.routers.domotique-maison.rule=Host(`${G_HOST:-domotique-maison.wsl}`)"

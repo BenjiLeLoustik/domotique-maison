@@ -94,7 +94,14 @@
         <div class="panel">
           <h2>Mon compte</h2>
           <div class="setting"><span><strong>Cet appareil</strong><small id="me"></small></span><button type="button" id="logout">Se déconnecter</button></div>
-          <div class="setting"><span><strong>Tous les appareils</strong><small>En cas de tablette perdue ou de doute.</small></span><button type="button" id="logout-all">Tout déconnecter</button></div>
+          <div class="setting"><span><strong>Tous mes appareils</strong><small>En cas de tablette perdue ou de doute.</small></span><button type="button" id="logout-all">Tout déconnecter</button></div>
+        </div>
+        <div class="panel" id="people" hidden>
+          <h2>Personnes invitées</h2>
+          <div id="members"></div>
+          <div class="setting"><span><strong>Inviter quelqu'un</strong><small>Cette personne pilotera votre maison avec son propre e-mail et mot de passe. Le lien sert une fois et expire après 7 jours.</small></span><button type="button" class="primary" id="invite">Créer un lien</button></div>
+          <div id="invite-box" hidden><input id="invite-link" readonly aria-label="Lien d'invitation"><button type="button" id="invite-copy">Copier</button></div>
+          <p class="notice" id="invite-state" role="status"></p>
         </div>
         <form class="panel" id="password-form">
           <h2>Changer le mot de passe</h2>
@@ -106,15 +113,21 @@
           <button class="primary">Changer</button>
           <p class="soft note">Vos autres appareils devront se reconnecter.</p>
         </form>
-        <form class="panel" id="network-form">
+        <form class="panel" id="network-form" hidden>
           <h2>Réseau autorisé</h2>
-          <label class="setting"><span><strong>Limiter à certaines adresses IP</strong><small>Depuis un autre réseau, le site refuse tout, même la page de connexion.</small></span><input type="checkbox" role="switch" class="switch" id="network-on"></label>
+          <label class="setting"><span><strong>Limiter à certaines adresses IP</strong><small>Un nouvel appareil ne peut se connecter que depuis ces adresses.</small></span><input type="checkbox" role="switch" class="switch" id="network-on"></label>
           <div class="setting"><span><strong>Votre adresse actuelle</strong><small id="network-ip"></small></span><button type="button" id="network-add">Ajouter</button></div>
           <label>Adresses autorisées, une par ligne<textarea id="network-list" rows="3" spellcheck="false" autocapitalize="off"></textarea></label>
           <p class="notice" id="network-state" role="status"></p>
           <button class="primary">Enregistrer</button>
-          <p class="soft note" id="network-local" hidden>Cette adresse est locale : réglez plutôt cette option une fois le site sur votre VPS.</p>
-          <p class="soft note">Si votre box change d'adresse, vous serez bloqué aussi. Gardez cette option désactivée si vous utilisez le site en 4G.</p>
+          <p class="soft note">Les appareils déjà connectés continuent de fonctionner partout, même en 4G ou si votre box change d'adresse. Dans ce cas, ajoutez la nouvelle adresse depuis l'un d'eux.</p>
+        </form>
+        <form class="panel" id="leave-form">
+          <h2>Supprimer mon compte</h2>
+          <p class="soft" id="leave-text"></p>
+          <label>Mot de passe<input type="password" name="current" autocomplete="current-password" required maxlength="200"></label>
+          <p class="notice" id="leave-state" role="status"></p>
+          <button class="primary">Supprimer définitivement</button>
         </form>
       </div>
     </div>

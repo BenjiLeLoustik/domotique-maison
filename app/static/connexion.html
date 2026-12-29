@@ -14,12 +14,16 @@
 <form id="login" class="panel" method="post">
   <img src="/icon.svg" alt="" width="64" height="64">
   <h1>Maison</h1>
-  <p id="intro" class="soft" hidden>Première visite : créez le compte de la maison. Il n'y en a qu'un, partagé par vos appareils.</p>
-  <label>E-mail<input type="email" name="email" autocomplete="username" required autofocus></label>
+  <div class="segments" id="tabs" role="group" aria-label="Choix">
+    <button type="button" value="login">Se connecter</button>
+    <button type="button" value="register">Créer un compte</button>
+  </div>
+  <p id="intro" class="soft" hidden></p>
+  <label id="mail">E-mail<input type="email" name="email" autocomplete="username" required autofocus></label>
   <label>Mot de passe<input type="password" name="password" autocomplete="current-password" required maxlength="200"></label>
-  <label id="again" hidden>Confirmer le mot de passe<input type="password" name="again" autocomplete="new-password" maxlength="200"></label>
+  <label id="again" hidden>Confirmer le mot de passe<input type="password" name="again" required autocomplete="new-password" maxlength="200"></label>
   <p id="error" class="error" role="alert"></p>
-  <button class="primary">Se connecter</button>
+  <button class="primary" id="send">Se connecter</button>
 </form>
 </body>
 </html>

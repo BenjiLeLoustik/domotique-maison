@@ -3,11 +3,10 @@ from .db import Db
 
 
 class Store:
-    def __init__(self, folder: str):
-        self.db = Db(folder)
-        self.db.take_over("config", "config.json")
+    def __init__(self, db: Db, home: str):
+        self.db, self.name = db, f"config:{home}"
         self.data = {"accounts": [], "overrides": {}, "programs": [], "place": None}
-        self.data.update(self.db.read("config") or {})
+        self.data.update(self.db.read(self.name) or {})
 
     @property
     def accounts(self) -> list[dict]:
@@ -22,4 +21,4 @@ class Store:
         return self.data["programs"]
 
     def save(self) -> None:
-        self.db.write("config", self.data)
+        self.db.write(self.name, self.data)
