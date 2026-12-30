@@ -141,7 +141,9 @@ def _gen2(status, settings):
             if position is None:
                 position = {"open": 100, "closed": 0}.get(s.get("state"))
             out.append((comp, n, "cover", own, caps,
-                        {"position": position, "moving": s.get("state") in ("opening", "closing"), **measures}))
+                        {"position": position, "moving": s.get("state") in ("opening", "closing"),
+                         "target": s["target_pos"] if number(s.get("target_pos")) is not None else {"opening": 100, "closing": 0}.get(s.get("state")),
+                         **measures}))
         elif comp in ("light", "rgb", "rgbw", "cct"):
             out.append((comp, n, "light", own, ["on", "off", "brightness"],
                         {"on": s.get("output"), "brightness": number(s.get("brightness")), **measures}))
@@ -189,6 +191,7 @@ def _gen1(status, settings):
             position = r.get("current_pos") if r.get("positioning") else None
             out.append(("cover", n, "cover", item("rollers", n).get("name"), caps,
                         {**measures(n), "position": position, "moving": r.get("state") in ("open", "close"),
+                         "target": {"open": 100, "close": 0}.get(r.get("state")),
                          "power": number(r.get("power"))}))
     else:
         for n, r in enumerate(relays):

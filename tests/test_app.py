@@ -21,6 +21,7 @@ from app.auth import Auth, mark, matches, secret
 from app.db import Db
 from app.energy import Energy
 from app.hub import Hub, Link
+from app.motion import Motion
 from app.providers import AuthError, ProviderError, ShellyAccount, ShellyCloud, ShellyLocal, Unconfirmed, server_of
 from app.providers.demo import Demo
 from app.providers.shelly import box_info, parse, read_history
@@ -628,6 +629,36 @@ def test_hub_follows_slow_devices(tmp_path, monkeypatch):
         hub._adopt("b", new)
         assert hub.store.overrides["b:s2"]["name"] == "Ballon" and hub.energy.data["b:m1"]["hours"]
     asyncio.run(go())
+
+
+def test_shutter_motion(tmp_path):
+    m = Motion(Store(Db(str(tmp_path)), "h"))
+    see = lambda now, changed=None, **state: m.observe("a:v", state, changed, now)
+    assert see(0, position=100, moving=False) is None
+    # Volet qui se tait jusqu'à l'arrivée : 30 s réelles, 20 s supposées.
+    m.command("a:v", {"position": 100}, "close", None, 1000)
+    assert see(1000, position=100, moving=False)["way"] == "close"
+    see(1003, 1002, position=100, moving=True)
+    half = see(1012, 1002, position=100, moving=True)
+    assert half["at"] == 50 and half["aim"] == 3 and half["left"] == 9.4
+    assert see(1031, 1002, position=100, moving=True)["at"] == 3  # il attend la confirmation
+    assert see(1033, 1032, position=100, moving=False)["way"] is None
+    assert see(1034, 1032, position=0, moving=False) is None and m.known["a:v"] == {"down": 30.0}
+    # Arrêt en route : on garde l'estimation jusqu'à la vraie position, sans rien apprendre.
+    m.command("a:v", {"position": 0}, "open", None, 2000)
+    see(2002, 2001, position=0, moving=True)
+    m.command("a:v", {"position": 0}, "stop", None, 2011)
+    assert see(2013, 2012, position=0, moving=False)["at"] == 50
+    assert see(2014, 2012, position=47, moving=False) is None and "up" not in m.known["a:v"]
+    # Volet qui n'a pas obéi, puis trajet lancé par une télécommande.
+    m.command("a:v", {"position": 47}, "close", None, 3000)
+    assert see(3005, position=47, moving=False) and see(3013, position=47, moving=False) is None
+    assert see(4000, 3999, position=47, moving=True, target=0)["way"] == "close"
+    # Volet qui donne sa position en route.
+    assert see(4002, 3999, position=30, moving=True, target=0)["at"] == 30
+    assert see(4010, 4009, position=0, moving=False, target=0) is None
+    m.command("a:v", {"position": 0}, "close", None, 5000)  # déjà fermé
+    assert not m.runs
 
 
 def test_programs(tmp_path):

@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from .energy import TZ, Energy
+from .motion import Motion
 from .providers import TYPES, AuthError, Provider, ProviderError, Unconfirmed
 from .store import Store
 
@@ -78,6 +79,7 @@ class Hub:
         self._fetched: dict[tuple, float] = {}  # périodes déjà demandées au cloud
         self.runs: dict[str, dict] = {}  # dernier lancement de chaque programme
         self.boots: dict[str, dict] = {}
+        self.motion = Motion(store)
 
     def start(self) -> None:
         for account in self.store.accounts:
@@ -198,6 +200,8 @@ class Hub:
         self.store.data["accounts"] = [a for a in self.store.accounts if a["id"] != account_id]
         for key in [k for k in self.store.overrides if k.startswith(account_id + ":")]:
             del self.store.overrides[key]
+        for key in [k for k in self.motion.known if k.startswith(account_id + ":")]:
+            del self.motion.known[key]
         self.store.save()
         self.energy.forget(account_id + ":")
 
@@ -224,6 +228,9 @@ class Hub:
                      "hidden": False, "native_kind": d["kind"], **over}
                 d["available"] = d["available"] and link.status == "ok"
                 self._follow(key, d)
+                changed = d.pop("changed", None)
+                if d["kind"] == "cover" and d["available"] and (run := self.motion.observe(key, d["state"], changed, time.time())):
+                    d["motion"] = run
                 if hidden or not d["hidden"]:
                     out.append(d)
         return out
@@ -387,6 +394,9 @@ class Hub:
         for key, action, _ in commands:
             if action in ("on", "off") and known[key]["state"].get("on") is not None:
                 self.pending[key] = {"action": action, "until": time.monotonic() + 30}
+        for key, action, value in commands:
+            if known[key]["kind"] == "cover":
+                self.motion.command(key, known[key]["state"], action, value, time.time())
         results = await asyncio.gather(*(x.provider.execute(b) for x, b in batches.values()), return_exceptions=True)
         for link, _ in batches.values():
             link.wake.set()
@@ -397,6 +407,7 @@ class Hub:
             if isinstance(r, BaseException):
                 for k in keys:
                     self.pending.pop(k, None)
+                    self.motion.cancel(k)
                 raise r
 
     async def run_scene(self, key: str) -> None:

@@ -107,6 +107,9 @@ def normalize(device, rooms: dict[str, str]) -> dict | None:
         state["position"] = 100 if oc == "open" else 0
     if (moving := value("core:MovingState")) is not None:
         state["moving"] = bool(moving)
+    for key, name in (("target", "core:TargetClosureState"), ("favorite", "core:Memorized1PositionState")):
+        if kind == "cover" and closure is not None and isinstance(v := value(name), (int, float)) and 0 <= v <= 100:
+            state[key] = 100 - round(v)
     if (on := value("core:OnOffState")) is not None:
         state["on"] = on == "on"
     for key, name in (("brightness", "core:LightIntensityState"), ("temperature", "core:TemperatureState"),
@@ -141,6 +144,7 @@ class Tahoma(Provider):
         self._scenes: list[dict] = []
         self._fast_until = 0.0
         self._stale = False
+        self._changed: dict[str, float] = {}
 
     @property
     def interval(self) -> float:
@@ -218,12 +222,16 @@ class Tahoma(Provider):
             elif name == "DeviceUnavailableEvent":
                 device.available = False
             for state in getattr(event, "device_states", None) or []:
+                if state.name == "core:MovingState":
+                    old = device.states[state.name].value if state.name in device.states else None
+                    if old != state.value:
+                        self._changed[device.device_url] = event.timestamp / 1000 if event.timestamp else time.time()
                 device.states[state.name] = state
 
     def devices(self) -> list[dict]:
         if not self.client:
             return []
-        return [d for x in self.client.devices if (d := normalize(x, self.rooms))]
+        return [{**d, "changed": self._changed.get(d["id"])} for x in self.client.devices if (d := normalize(x, self.rooms))]
 
     def scenes(self) -> list[dict]:
         return self._scenes

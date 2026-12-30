@@ -5,7 +5,9 @@ Un appareil est un dict :
 kind   : cover | light | switch | gate | lock | sensor | meter
 caps   : open close stop my position on off brightness lock unlock cycle
 state  : position (0 fermé, 100 ouvert), on, brightness, power, energy, voltage,
+         target (but du trajet en cours), favorite (position favorite),
          temperature, humidity, moving, locked, contact, motion, luminance
+changed : facultatif, heure (epoch) du dernier démarrage ou arrêt du moteur
 """
 
 

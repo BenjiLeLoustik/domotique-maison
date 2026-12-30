@@ -87,6 +87,7 @@ async function refresh() {
 function render() {
   if (pressing) return;
   noteChanges();
+  followShutters();
   renderSleep();
   const trouble = state.accounts.filter((a) => a.status !== "ok");
   paint("links", trouble.map((a) => [a.label, a.status]), () => trouble.map((a) =>
@@ -98,10 +99,11 @@ async function act(targets, action, value) {
   const list = Array.isArray(targets) ? targets : [targets];
   const risky = list.some((d) => d.kind === "gate" || d.kind === "lock") && !["stop", "lock"].includes(action);
   if (risky && !confirm(`${LABELS[action]} : ${list.map((d) => d.name).join(", ")} ?`)) { painted.clear(); return render(); }
+  const early = setTimeout(refresh, 250);  // le trajet s'affiche sans attendre la réponse de la box
   try {
     await api("/api/command", { devices: list.map((d) => d.id), action, value });
     alertUser("");
-  } catch (e) { alertUser(e.message); painted.clear(); }
+  } catch (e) { clearTimeout(early); alertUser(e.message); painted.clear(); }
   setTimeout(refresh, 300);
 }
 
@@ -121,7 +123,9 @@ function describe(d) {
   if (!d.available) return "Hors ligne";
   if (d.pending) return d.pending === "on" ? "Allumage en cours…" : "Extinction en cours…";
   if (d.notice) out.push(d.notice);
-  if (s.moving) out.push("En mouvement");
+  if (d.motion?.way) out.push(d.motion.way === "open" ? "Ouverture…" : "Fermeture…");
+  else if (s.moving) out.push("En mouvement");
+  else if (d.kind === "cover" && s.position !== undefined) out.push(s.position === 0 ? "Fermé" : s.position === 100 ? "Ouvert" : "Entrouvert");
   else if (s.position !== undefined) out.push(s.position === 0 ? "Fermé" : s.position === 100 ? "Ouvert" : `Ouvert à ${s.position} %`);
   if (s.on !== undefined) out.push(s.on ? "Allumé" : "Éteint");
   if (s.on && s.brightness !== undefined) out.push(`${fmt(s.brightness, 0)} %`);
@@ -196,7 +200,9 @@ function renderHome() {
     el("a", { href: "#programmes", class: "plain" }, state.scenes.length ? "Programmes" : "Créer un programme")),
   ] : []));
   renderClimate();
-  paint("rooms", [state.version, covers, lights, others, state.accounts.map((a) => a.status), offline], () => {
+  // La barre avance à part : inutile de tout redessiner à chaque position.
+  const still = covers.map((d) => ({ ...d, state: { ...d.state, position: undefined }, motion: undefined, text: describe(d) }));
+  paint("rooms", [state.version, still, lights, others, state.accounts.map((a) => a.status), offline], () => {
     if (!state.version) return [];
     if (!state.accounts.length) return [welcome()];
     if (!devices.length) return [el("p", {}, state.accounts.some((a) => a.status === "connecting") ? "Connexion en cours." : "Aucun appareil à afficher. Vérifiez vos comptes dans Paramètres.")];
@@ -240,10 +246,51 @@ function slider(d, level) {
     onchange: (e) => act(d, level, Number(e.target.value)),
   }));
 }
+// Barre de fermeture : 0 % ouvert, 100 % fermé. Entre deux lectures du serveur elle avance seule, à la vitesse
+// du volet ; un écart se rattrape en changeant légèrement d'allure, jamais par un saut.
+const shutters = new Map();
+let gliding = 0;
+function followShutters() {
+  const now = performance.now();
+  for (const d of state.devices) {
+    if (d.kind !== "cover" || d.state.position === undefined) continue;
+    const s = shutters.get(d.id) || { shown: 100 - (d.motion ? d.motion.at : d.state.position) };
+    s.aim = 100 - (d.motion ? d.motion.aim : d.state.position);
+    const gap = Math.abs(s.aim - s.shown);
+    s.speed = d.motion?.way ? gap / Math.max(d.motion.left, .5) : Math.max(gap / .8, 5);  // % par seconde
+    shutters.set(d.id, s);
+  }
+  if (!gliding) gliding = requestAnimationFrame((t) => slide(t, now));
+}
+function slide(now, before) {
+  let more = false;
+  const step = Math.max(0, now - before) / 1000;
+  for (const s of shutters.values()) {
+    const gap = s.aim - s.shown;
+    if (!gap) continue;
+    s.shown = Math.abs(gap) <= s.speed * step ? s.aim : s.shown + Math.sign(gap) * s.speed * step;
+    more ||= s.shown !== s.aim;
+  }
+  document.querySelectorAll(".closing").forEach(showClosing);
+  gliding = more ? requestAnimationFrame((t) => slide(t, now)) : 0;
+}
+function showClosing(node) {
+  const shown = shutters.get(node.dataset.id)?.shown ?? 0, text = `${Math.round(shown)} %`;
+  node.querySelector("i").style.transform = `scaleX(${shown / 100})`;
+  if (node.lastChild.textContent === text) return;
+  node.lastChild.textContent = text;
+  node.firstChild.setAttribute("aria-valuenow", Math.round(shown));
+}
+function closing(d) {
+  const node = el("div", { class: "closing", "data-id": d.id },
+    el("div", { class: "bar", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-label": `Fermeture ${d.name}` }, el("i")), el("span", {}));
+  showClosing(node);
+  return node;
+}
 function coverItem(d) {
   return el("div", { class: d.available ? "item cover" : "item cover off" },
     el("div", {}, el("h3", {}, d.name), el("div", { class: "soft" }, place(d))),
-    d.caps.includes("position") ? slider(d, "position") : el("span"),
+    d.state.position !== undefined ? closing(d) : el("span"),
     pad(d, ["open", "stop", "close", "my"]));
 }
 function lightItem(d) {
@@ -1037,7 +1084,7 @@ function accountLine(a) {
 $("examples").append(...["Ferme tous les volets", "Mets le volet du salon à 50 %", "Éteins tout", "Quelle est la consommation ?"].map((text) =>
   el("button", { type: "button", onclick: () => { $("voice-text").value = text.replace(" ?", ""); $("voice-text").focus(); } }, text)));
 function renderDevices() {
-  const list = state.devices.map(({ state: s, measured, ...d }) => ({ ...d, text: describe({ ...d, state: s }) }));
+  const list = state.devices.map(({ state: s, measured, ...d }) => ({ ...d, motion: undefined, text: describe({ ...d, state: s }) }));
   paint("device-settings", list, () => (list.length ? list.map((d) => el("div", { class: "line" },
     el("div", {}, el("strong", {}, d.name), el("small", {}, [d.room || "Sans pièce", KINDS[d.kind], d.text, d.hidden && "masqué"].filter(Boolean).join(" · "))),
     el("button", { type: "button", "data-key": `edit/${d.id}`, "aria-label": `Modifier ${d.name}`, onclick: () => edit(d) }, "Modifier"))) : [el("p", { class: "soft" }, "Aucun appareil pour l'instant.")]));

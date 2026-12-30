@@ -139,7 +139,11 @@ footer svg .solid { fill: currentColor; }
 .item.off { opacity: .5; }
 .item h3, .item strong { display: block; font-size: 1.05rem; font-weight: 600; }
 .item .soft { font-size: .92rem; font-weight: 400; }
-.cover { display: grid; grid-template-columns: minmax(0, 1fr) minmax(80px, 170px) auto; gap: 10px 22px; align-items: center; }
+.cover { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 240px) auto; gap: 10px 22px; align-items: center; }
+.closing { display: flex; align-items: center; gap: 12px; }
+.closing .bar { flex: 1; height: 10px; border-radius: 5px; background: var(--sunk); overflow: hidden; }
+.closing i { display: block; height: 100%; background: var(--range, var(--accent)); transform-origin: 0 50%; transform: scaleX(0); }
+.closing span { min-width: 3.2em; text-align: right; font-variant-numeric: tabular-nums; font-size: .95rem; }
 .cover .pad { background: var(--sunk); border-radius: 14px; gap: 0; }
 .cover .pad button { width: 52px; height: 48px; background: none; }
 .cover .pad button:active { background: var(--accent); color: var(--on-accent); }
@@ -422,7 +426,7 @@ dialog::backdrop { background: #0008; }
 @media (max-width: 900px) { .tools a span { display: none; } }
 @media (max-width: 700px) {
   .cover { grid-template-columns: minmax(0, 1fr) auto; }
-  .cover > input { grid-row: 2; grid-column: 1 / -1; }
+  .cover > .closing { grid-row: 2; grid-column: 1 / -1; }
   .cover > span { display: none; }
   .cover .pad button { width: 44px; }
   .panel { padding: 16px; }

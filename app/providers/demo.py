@@ -41,6 +41,7 @@ class Demo(Provider):
         ]
         self._load = {"s1": 38.5, "s2": 912.0}
         self._target: dict[str, int] = {}
+        self._real: dict[str, int] = {}
         self._refresh()
 
     def _refresh(self):
@@ -69,11 +70,13 @@ class Demo(Provider):
         for d in self._devices:
             if (goal := self._target.get(d["id"])) is None:
                 continue
-            pos = d["state"]["position"]
-            d["state"]["position"] = pos = pos + max(-20, min(20, goal - pos))
+            pos = self._real.setdefault(d["id"], d["state"]["position"])
+            self._real[d["id"]] = pos = pos + max(-7, min(7, goal - pos))
             d["state"]["moving"] = pos != goal
+            if d["id"] != "v2" or pos == goal:  # comme beaucoup de volets, v2 ne dit rien avant l'arrivée
+                d["state"]["position"] = pos
             if pos == goal:
-                del self._target[d["id"]]
+                del self._target[d["id"]], self._real[d["id"]]
 
     async def execute(self, commands):
         by_id = {d["id"]: d for d in self._devices}
@@ -85,6 +88,8 @@ class Demo(Provider):
                 state.update(on=value > 0, brightness=value)
             elif action == "stop":
                 self._target.pop(native, None)
+                if native in self._real:
+                    state["position"] = self._real.pop(native)
                 if "moving" in state:
                     state["moving"] = False
             elif "position" in state:
