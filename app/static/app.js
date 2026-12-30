@@ -1612,8 +1612,11 @@ const show = (() => {
 // Pose une page (une photo, ou plusieurs verticales) selon le thème et fait sortir la précédente avec l'effet choisi.
 function present(box, imgs, s) {
   const old = [...box.children], img = imgs[0], src = img.currentSrc || img.src;
-  const row = el("div", { class: "row-photos" }, ...imgs);
-  for (const i of imgs) i.style.flexGrow = ratioOf(i) * 100;  // sous 1, la ligne ne serait pas remplie
+  const row = el("div", { class: "row-photos" }, ...imgs.map((i) => {
+    const cell = el("div", { class: "cell" }, i);
+    cell.style.flexGrow = ratioOf(i) * 100;  // sous 1, la ligne ne serait pas remplie
+    return cell;
+  }));
   let slide;
   if (s.theme === "tableau") slide = el("div", { class: "slide wall" }, el("div", { class: `frame ${s.frame}` }, el("div", { class: "mat" }, row)));
   else if (s.theme === "flou") {
