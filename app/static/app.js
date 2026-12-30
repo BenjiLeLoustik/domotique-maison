@@ -418,6 +418,8 @@ function makeDial() {
 // Les cadrans restent en place d'une mesure à l'autre : l'aiguille se déplace au lieu de sauter.
 const drawn = new Map();
 function drawDials(place, list, linked) {
+  const today = tempoOn() && state.tempo?.days[0];
+  $(place).dataset.tempo = today && today.official ? today.color : "";  // couleurs dans style.css
   const shape = JSON.stringify(list.map((d) => d.id));
   let set = drawn.get(place);
   if (set?.shape !== shape) {

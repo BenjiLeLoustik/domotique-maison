@@ -75,7 +75,7 @@ Le rythme du temps réel est celui des envois du Shelly au cloud.
 
 ## Tempo
 
-L'écran Énergie montre aujourd'hui et les sept jours suivants du forfait Tempo d'EDF. Couleurs officielles : RTE, avec api-couleur-tempo.fr en secours. Prévisions : [calendrier-tempo.fr](https://www.calendrier-tempo.fr) (CC BY 4.0), indicatives. Une bannière prévient la veille d'un jour rouge officiel. Réglage par écran : Paramètres, Écran.
+L'écran Énergie montre aujourd'hui et les sept jours suivants du forfait Tempo d'EDF. Couleurs officielles : RTE, avec api-couleur-tempo.fr en secours. Prévisions : [calendrier-tempo.fr](https://www.calendrier-tempo.fr) (CC BY 4.0), indicatives. Les compteurs prennent la couleur du jour en cours, et leur aiguille sur la première veille. Une bannière prévient la veille d'un jour rouge officiel. Réglage par écran : Paramètres, Écran.
 
 ## Tablette et veille
 

@@ -296,6 +296,11 @@ a.panel:hover { border-color: var(--main); }
 #dials:not(:empty) { min-height: 100%; align-items: center; }
 .tacho { display: block; text-align: center; color: var(--ink); text-decoration: none; font-weight: 400; border-radius: 24px; padding: 18px; }
 a.tacho { background: var(--panel); }
+/* Énergie : le cadran prend la couleur du jour Tempo, sur le fond bleu de la page. */
+#dials .tacho { transition: background-color .6s; }
+#dials[data-tempo=rouge] .tacho { --panel: light-dark(#b3202f, #7f1a25); --sunk: light-dark(#d2525e, #a43843); --ink: #fff; --soft: #ffdcdd; --series: #fff; --needle: #fff; --bad: #fff; }
+#dials[data-tempo=blanc] .tacho { --panel: light-dark(#f1f5fb, #d3dce8); --sunk: light-dark(#cddaeb, #b2c1d4); --ink: #12294a; --soft: light-dark(#48607f, #3b516f); --series: #1b66c9; --needle: #12294a; --bad: #12294a; }
+#dials[data-tempo=bleu] .tacho { --panel: light-dark(#1a63cf, #174b9b); --sunk: light-dark(#4788ea, #326bc0); --ink: #fff; --soft: #e3eeff; --series: #fff; --needle: #fff; --bad: #fff; }
 .tacho h2 { font-size: 1.25rem; font-weight: 600; margin: 0 0 6px; }
 .tacho .fresh { font-size: 1.1rem; margin: 6px auto 0; min-height: 1.45em; }
 .dial { width: 100%; max-height: min(62dvh, 560px); margin: 0 auto; }
@@ -372,6 +377,11 @@ a.tacho { background: var(--panel); }
 #veille::backdrop { background: #000; }
 #veille .dials { width: 100%; }
 #veille .tacho { --ink: #c4c4c4; --soft: #808080; --sunk: #1c1c1c; --series: #8f8f8f; --needle: #fff; color: #c4c4c4; }
+/* Aiguille, rond, barre, chiffre et unité : couleur du jour Tempo. */
+#veille [data-tempo=rouge] .tacho { --needle: #ff4d4d; --series: #ff4d4d; }
+#veille [data-tempo=blanc] .tacho { --needle: #fff; --series: #fff; }
+#veille [data-tempo=bleu] .tacho { --needle: #4f9dff; --series: #4f9dff; }
+#veille [data-tempo]:not([data-tempo=""]) :is(.hub, .dial-value, .dial-unit) { fill: var(--needle); }
 #veille .dial { max-height: 72dvh; }
 @media (orientation: portrait) {
   .dials { grid-template-columns: minmax(0, 1fr); }
