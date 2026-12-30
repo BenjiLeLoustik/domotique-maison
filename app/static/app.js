@@ -755,6 +755,11 @@ const SKY = {
   snow: `${HIGH}M8 19v.1M12 21v.1M16 19v.1M10 18v.1M14 18v.1`, storm: `${HIGH}M13 16l-3 3.500h3.500L11 23`,
 };
 // Codes météo de l'OMM
+function skyIcon(shape) {
+  const node = icon(SKY[shape]);
+  node.classList.add(shape);
+  return node;
+}
 function sky(code, day = 1) {
   const has = (...list) => list.includes(code);
   if (code === null || code === undefined) return ["cloud", "Inconnu"];
@@ -785,21 +790,21 @@ function renderWeather() {
     const hour = (iso) => iso?.slice(11, 16).replace(":", " h ");
     return [el("div", { class: "weather" },
       el("section", { class: "panel" },
-        el("div", { class: "now-sky" }, icon(SKY[picture]), el("div", {}, el("h2", {}, w.place), el("div", { class: "degrees" }, `${fmt(now.temperature)}°`), el("p", {}, words))),
+        el("div", { class: "now-sky" }, skyIcon(picture), el("div", {}, el("h2", {}, w.place), el("div", { class: "degrees" }, `${fmt(now.temperature)}°`), el("p", {}, words))),
         el("p", { class: "today" }, el("strong", {}, `Max ${degrees(today.max)}`), el("strong", {}, `Min ${degrees(today.min)}`), el("span", { class: "soft" }, `Ressenti ${degrees(now.feels)}`)),
         facts([...inside.map((d) => [`Intérieur, ${d.room || d.name}`, `${fmt(d.state.temperature)} °C`]), ["Risque de pluie", some(today.rain, (v) => `${v} %${today.water ? `, ${fmt(today.water)} mm` : ""}`)], ["Vent", some(now.wind, (v) => `${fmt(v, 0)} km/h`)],
           ["Humidité", some(now.humidity, (v) => `${v} %`)], ["Indice UV", some(today.uv, (v) => fmt(v, 0))],
           ["Soleil", today.sunrise && `${hour(today.sunrise)} – ${hour(today.sunset)}`]])),
       el("div", { class: "weather-side" },
         el("section", { class: "panel" }, el("h2", {}, "Prochaines 24 heures"), el("div", { class: "hours" }, ...f.hours.filter((_, i) => i % 3 === 0).slice(0, 8).map((h, i) =>
-          el("div", {}, el("span", { class: "soft" }, i ? `${Number(h.at.slice(11, 13))} h` : "Maintenant"), el("span", { title: sky(h.code, h.day)[1] }, icon(SKY[sky(h.code, h.day)[0]])),
+          el("div", {}, el("span", { class: "soft" }, i ? `${Number(h.at.slice(11, 13))} h` : "Maintenant"), el("span", { title: sky(h.code, h.day)[1] }, skyIcon(sky(h.code, h.day)[0])),
             el("strong", {}, degrees(h.temperature)), el("small", { class: "soft" }, some(h.rain, (v) => `${v} %`) || ""))))),
         el("section", { class: "panel" }, el("h2", {}, "Cette semaine"), ...f.days.map((d, i) => {
           const bar = el("i"), [shape, label] = sky(d.code);
           bar.style.left = `${(d.min - low) / span * 100}%`;
           bar.style.right = `${(high - d.max) / span * 100}%`;
           return el("div", { class: "week" }, el("strong", {}, i ? local(d.at).toLocaleDateString("fr-FR", { weekday: "long" }) : "Aujourd'hui"),
-            icon(SKY[shape]), el("span", { class: "soft label" }, label), el("span", { class: "soft num" }, some(d.rain, (v) => `${v} %`) || ""),
+            skyIcon(shape), el("span", { class: "soft label" }, label), el("span", { class: "soft num" }, some(d.rain, (v) => `${v} %`) || ""),
             el("span", { class: "num" }, degrees(d.min)), el("span", { class: "range", "aria-hidden": "true" }, bar), el("strong", { class: "num" }, degrees(d.max)));
         })))),
       el("p", { class: "soft credit" }, `Données Open-Meteo, lues à ${clock(w.read_at)}. Les pourcentages sont le risque de pluie.`)];
@@ -1318,6 +1323,7 @@ $("fullscreen").addEventListener("click", () => (document.fullscreenElement ? do
 const TITLES = { accueil: "Maison", energie: "Énergie", compteur: "Compteur", programmes: "Programmes", programme: "Programme", meteo: "Météo", appareils: "Appareils", reglages: "Paramètres" };
 const SLIDES = ["accueil", "energie", "meteo"];
 function markView() {
+  document.body.dataset.view = view;  // choisit les couleurs, voir style.css
   for (const link of document.querySelectorAll("footer a")) {
     const id = link.hash.slice(1);
     if (id === view || (id === "energie" && view === "compteur") || (id === "accueil" && view.startsWith("programme"))) link.setAttribute("aria-current", "page"); else link.removeAttribute("aria-current");
@@ -1349,6 +1355,8 @@ addEventListener("hashchange", navigate);
 // Glissement du doigt d'un écran à l'autre
 let sliding = 0;
 $("slider").addEventListener("scroll", () => {
+  const near = SLIDES[Math.round($("slider").scrollLeft / $("slider").clientWidth)];
+  if (near && !$("slider").hidden) document.body.dataset.view = near;
   clearTimeout(sliding);
   sliding = setTimeout(() => {
     if ($("slider").hidden) return;
@@ -1364,7 +1372,7 @@ addEventListener("resize", () => { clearTimeout(resizing); resizing = setTimeout
   if (SLIDES.includes(view)) $("slider").scrollTo({ left: SLIDES.indexOf(view) * $("slider").clientWidth, behavior: "instant" });
   render();
 }, 150); });
-// Noir sur blanc ou blanc sur noir
+// Version claire ou sombre
 const dark = () => (localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
 const applyTheme = () => { document.documentElement.style.colorScheme = dark() ? "dark" : "light"; };
 const setTheme = (theme) => { localStorage.setItem("theme", theme); applyTheme(); pressing = false; render(); };
