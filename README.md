@@ -73,10 +73,33 @@ La page Énergie affiche un compteur par mesure Shelly. Un clic ouvre sa vue : m
 Avec « Shelly Cloud Control », l'historique est celui de l'application Shelly (`/v2/statistics/power-consumption/em-1p`), lu à la demande puis gardé dans `data/energie.json`. Les autres connexions n'ont que les mesures relevées par l'application ou gardées par l'appareil.
 Le rythme du temps réel est celui des envois du Shelly au cloud.
 
+## Tempo
+
+L'écran Énergie montre aujourd'hui et les sept jours suivants du forfait Tempo d'EDF. Couleurs officielles : RTE, avec api-couleur-tempo.fr en secours. Prévisions : [calendrier-tempo.fr](https://www.calendrier-tempo.fr) (CC BY 4.0), indicatives. Une bannière prévient la veille d'un jour rouge officiel. Réglage par écran : Paramètres, Écran.
+
 ## Tablette et veille
 
 Trois écrans : Maison (TaHoma), Énergie (un tachymètre par mesure Shelly non masquée dans Appareils) et Météo (Open-Meteo : jour, 24 heures, semaine). On passe de l'un à l'autre en glissant le doigt. En bas à droite : la liste des appareils et les paramètres (connexions, voix, écran). Le bouton à deux moitiés inverse noir et blanc.
 Après 5 minutes sans toucher l'écran, sans commande vocale et sans appareil TaHoma qui change, un écran noir n'affiche plus que les tachymètres. Durée : `IDLE`, graduation maximale : `SCALE`, dans `app/static/app.js`.
+
+## Photos de la veille
+
+Les photos viennent d'un dossier **Google Drive**, en lecture seule. Google Photos ne permet plus aux applications de lire les albums. Les images passent par le serveur sans y être enregistrées ; l'écran en garde une vingtaine en mémoire.
+
+À faire une fois par serveur, sur https://console.cloud.google.com :
+
+1. Créer un projet, puis activer **Google Drive API** (API et services, Bibliothèque).
+2. Dans **Google Auth Platform**, créer l'application : type **Externe**, nom et e-mail au choix.
+   Dans **Branding** : page d'accueil `https://ma-maison.neophp.fr/connexion`, confidentialité `https://ma-maison.neophp.fr/confidentialite`, domaine autorisé `neophp.fr`, pas de logo.
+3. Dans **Audience**, cliquer sur **Publier l'application**. Sans cela, Google coupe la connexion tous les 7 jours.
+4. Dans **Clients**, créer un client **Application Web** avec ces URI de redirection : `https://ma-maison.neophp.fr/api/google/retour` (VPS) et `http://localhost:8010/api/google/retour` (PC).
+5. Enregistrer l'ID et le code secret, chiffrés dans la base :
+   - PC : `docker compose exec app python -m app.google_cle`
+   - VPS : `sudo docker compose -f compose.vps.yml exec app python -m app.google_cle`
+
+Ensuite : Paramètres, Connexions, Google Drive, **Connecter**. Google prévient que l'application n'est pas validée, ce qui est normal pour une application personnelle : Paramètres avancés, puis Accéder. Une application non validée est limitée à 100 personnes.
+
+Sur le PC, Google refuse les adresses en `.wsl` : ouvrir http://localhost:8010 pour cette étape seulement.
 
 ## Mot-clé vocal
 

@@ -16,10 +16,10 @@ from pyoverkiz.converter import converter
 from pyoverkiz.models import Setup
 
 from app import main, voice
-from app import ear
+from app import ear, photos, tempo
 from app.auth import Auth, mark, matches, secret
 from app.db import Db
-from app.energy import Energy
+from app.energy import TZ, Energy
 from app.hub import Hub, Link
 from app.motion import Motion
 from app.providers import AuthError, ProviderError, ShellyAccount, ShellyCloud, ShellyLocal, Unconfirmed, server_of
@@ -303,7 +303,7 @@ def test_login(tmp_path, monkeypatch):
         for path in ("/api/state", "/api/me", "/api/history", "/app.js", "/index.html", "/API/state", "/inconnu"):
             assert c.get(path).status_code == 401, path
         assert c.get("/").headers["location"] == "/connexion"
-        for path in ("/healthz", "/connexion", "/connexion.js", "/style.css"):
+        for path in ("/healthz", "/connexion", "/confidentialite", "/connexion.js", "/style.css"):
             assert c.get(path).status_code == 200
         c.headers.update({"X-Domotique": "1", "X-Forwarded-For": "1.2.3.4"})
         for path in ("command", "scene", "accounts", "programs", "place", "override", "voice", "invite", "network", "leave", "password", "logout"):
@@ -758,3 +758,135 @@ def test_weather(tmp_path):
     outside = {"id": "meteo", "name": "Extérieur", "room": "", "kind": "sensor", "caps": [], "available": True, "state": {"temperature": 4.5}}
     for text in ("quelle est la température extérieure", "quelle température fait-il dehors"):
         assert "4,5" in voice.hear([text], "", [outside], []).reply, text
+
+
+@pytest.fixture(autouse=True)
+def no_tempo(monkeypatch):
+    async def quiet(self):
+        pass
+    monkeypatch.setattr(tempo.Tempo, "run", quiet)
+
+
+def test_tempo():
+    down, asked = set(), []
+    at = lambda text: datetime.fromisoformat(text).replace(tzinfo=TZ)
+    chance = lambda day, b, w, r: {"date": day, "probabilite_bleu": b, "probabilite_blanc": w, "probabilite_rouge": r}
+
+    def handler(r):
+        asked.append(r.url.host)
+        if r.url.host in down:
+            return httpx.Response(503)
+        if "rte" in r.url.host:
+            return httpx.Response(200, json={"values": {"2026-12-30": "RED", "2026-12-31": "BLUE", "2026-12-30-fallback": "false", "2026-12-31-fallback": "true"}})
+        if r.url.path.endswith("/stats"):
+            return httpx.Response(200, json={"joursBleusRestants": 204, "joursBlancsRestants": 24, "joursRougesRestants": 16})
+        if "couleur" in r.url.host:
+            return httpx.Response(200, json={"dateJour": "2026-12-31", "codeJour": 0 if r.url.path.endswith("tomorrow") else 3})
+        return httpx.Response(200, json={"predictions": [chance("2026-12-31", .2, .1, .7), chance("2027-01-01", .498, .502, 0), chance("2027-01-02", 5, 0, 0), {"date": "x"}, chance("2027-01-03", 1, None, 0)]})
+
+    async def go():
+        t = tempo.Tempo(httpx.MockTransport(handler))
+        assert t.report() is None
+        now = at("2026-12-30T10:00")
+        await t.read(now)
+        r = t.report(now)
+        assert len(r["days"]) == 8 and r["left"] == {"bleu": 204, "blanc": 24, "rouge": 16}
+        assert r["days"][0] == {"date": "2026-12-30", "official": True, "color": "rouge", "chances": None}
+        assert r["days"][1] == {"date": "2026-12-31", "official": False, "color": "rouge", "chances": {"bleu": 20, "blanc": 10, "rouge": 70}}  # pas encore publiée
+        assert r["days"][2]["color"] == "blanc" and r["days"][3]["color"] is None and r["days"][4]["color"] is None
+        assert t.report(at("2026-12-31T05:59"))["days"][0]["date"] == "2026-12-30"  # la journée finit à 6 h
+        asked.clear()
+        await t.read(now)
+        assert "www.calendrier-tempo.fr" not in asked  # pas plus d'une fois par heure
+        down.add("www.services-rte.com")
+        await t.read(at("2026-12-31T08:00"))
+        assert t.official == {"2026-12-31": "rouge"}  # source de secours
+        t.read_at["expected"] -= 3 * 86400
+        assert t.report(at("2026-12-31T08:00"))["days"][1]["color"] is None  # trop vieux
+    asyncio.run(go())
+
+
+class FakeGoogle:
+    """Google Drive en miniature : un dossier, un sous-dossier, trois photos."""
+
+    def __init__(self):
+        self.calls, self.dead, self.scope = [], False, photos.SCOPE
+
+    def __call__(self, r):
+        url, q = r.url, dict(r.url.params)
+        self.calls.append((r.method, url.host, url.path, q, r.headers.get("authorization")))
+        if url.path == "/token":
+            form = dict(httpx.QueryParams(r.content.decode()))
+            if form["client_secret"] != "s" * 12 or self.dead:
+                return httpx.Response(400, json={"error": "invalid_grant" if self.dead else "invalid_client"})
+            return httpx.Response(200, json={"access_token": "acces", "expires_in": 3600, "scope": self.scope,
+                                             **({"refresh_token": "long"} if form["grant_type"] == "authorization_code" else {})})
+        if url.path == "/revoke":
+            return httpx.Response(200)
+        assert r.headers["authorization"] == "Bearer acces"
+        if url.path.endswith("/about"):
+            return httpx.Response(200, json={"user": {"emailAddress": "moi@example.com"}})
+        if url.host.endswith("googleusercontent.com"):
+            return httpx.Response(200, content=b"petite " + url.path.encode(), headers={"content-type": "image/jpeg"})
+        if url.path.endswith("/files/lourde1"):
+            return httpx.Response(200, content=b"entiere", headers={"content-type": "image/png"})
+        if url.path.endswith("/files/dossier1"):
+            return httpx.Response(200, json={"id": "dossier1", "name": "Vacances", "mimeType": photos.FOLDER})
+        if url.path.endswith("/files"):
+            image = lambda i, **m: {"id": i, "mimeType": "image/jpeg", "size": "9", "thumbnailLink": f"https://lh3.googleusercontent.com/{i}=s220", **m}
+            files = []
+            if "'root' in parents" in q["q"] and "image/" not in q["q"]:
+                files = [{"id": "dossier1", "name": "Vacances"}]
+            elif "'dossier1' in parents" in q["q"]:
+                if not q.get("pageToken"):
+                    return httpx.Response(200, json={"nextPageToken": "p2", "files": [image("photo001"), {"id": "sous0001", "mimeType": photos.FOLDER}]})
+                files = [image("lourde1", mimeType="image/png", thumbnailLink="https://ailleurs.example.com/x=s220"), image("texte001", mimeType="image/svg+xml", thumbnailLink=None)]
+            elif "'sous0001' in parents" in q["q"]:
+                files = [image("photo002")]
+            return httpx.Response(200, json={"files": files})
+        return httpx.Response(404, json={})
+
+
+def test_google_photos(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(main, "BACK", "https://testserver")
+    fake = FakeGoogle()
+    with TestClient(main.app, base_url="https://testserver", follow_redirects=False) as c:
+        c.headers["X-Domotique"] = "1"
+        assert c.get("/api/photos").status_code == 401 and c.get(photos.RETURN).status_code == 401
+        sign_up(c)
+        house = next(iter(main.houses.values()))
+        house.photos.http = httpx.AsyncClient(transport=httpx.MockTransport(fake))
+        assert c.get("/api/google").json() == {"ready": False, "back": "https://testserver"}
+        assert c.post("/api/google/start").status_code == 400
+        main.auth.db.write("google", {"id": "x.apps.googleusercontent.com", "secret": "s" * 12})
+        assert c.post("/api/google/start", headers={"Origin": "https://ailleurs.example.com"}).status_code == 409
+
+        def back(**more):
+            url = httpx.URL(c.post("/api/google/start", headers={"Origin": "https://testserver"}).json()["url"])
+            assert url.host == "accounts.google.com" and url.params["scope"] == photos.SCOPE and "s" * 12 not in str(url)
+            return c.get(photos.RETURN, params={"state": url.params["state"], "code": "abc", **more}).headers["location"], url.params["state"]
+        assert back(state="autre")[0].endswith("erreur")  # retour que personne n'a demandé
+        assert back(error="access_denied")[0].endswith("erreur") and "annulée" in c.get("/api/google/problem").json()["detail"]
+        fake.scope = "openid"
+        assert back()[0].endswith("erreur") and "cochez" in c.get("/api/google/problem").json()["detail"]
+        fake.scope = photos.SCOPE
+        where, state = back()
+        assert where.endswith("/google") and c.get("/api/google").json()["email"] == "moi@example.com"
+        assert c.get(photos.RETURN, params={"state": state, "code": "abc"}).headers["location"].endswith("erreur")  # une seule fois
+        assert c.get("/api/photos").status_code == 400  # pas encore de dossier
+        assert c.get("/api/google/folders").json() == {"folders": [{"id": "dossier1", "name": "Vacances"}], "photos": 0}
+        assert c.get("/api/google/folders?parent=x' or 'a").status_code == 422
+        assert c.post("/api/google/folder", json={"id": "dossier1"}).json() == {"photos": 4}
+        assert set(c.get("/api/photos").json()["photos"]) == {"photo001", "photo002", "lourde1", "texte001"}
+        r = c.get("/api/photos/photo002?size=1280")
+        assert r.content == b"petite /photo002=s1280" and r.headers["cache-control"] == "no-store" and r.headers["content-type"] == "image/jpeg"
+        assert c.get("/api/photos/lourde1").content == b"entiere"  # lien étranger ignoré : le jeton n'y est pas envoyé
+        assert not any("ailleurs" in host for _, host, *_ in fake.calls)
+        assert c.get("/api/photos/texte001").status_code == 400 and c.get("/api/photos/inconnue").status_code == 400
+        assert c.get("/api/photos/photo001?size=99999").status_code == 422
+        assert "long" not in c.get("/api/google").text + c.get("/api/state").text
+        fake.dead, house.photos.until = True, 0
+        assert c.get("/api/photos/photo001").status_code == 400 and c.get("/api/google").json()["broken"] is True
+        assert c.request("DELETE", "/api/google").status_code == 200 and "email" not in c.get("/api/google").json()
+        assert any(path == "/revoke" for _, _, path, *_ in fake.calls)

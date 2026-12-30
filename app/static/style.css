@@ -317,6 +317,40 @@ a.tacho { background: var(--panel); }
 /* Veille */
 #veille { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; border: 0; border-radius: 0; padding: 4vmin; background: #000; overflow: hidden; cursor: none; color-scheme: dark; }
 #veille[open] { display: grid; place-items: center; }
+#veille-note { grid-area: 1 / 1; color: #808080; }
+#veille > .dials { grid-area: 1 / 1; }
+#veille-tempo { position: absolute; bottom: 4vmin; left: 50%; margin: 0; transform: translateX(-50%); color: #ff8a80; font-size: 1.3rem; font-weight: 600; }
+#veille > .show { position: absolute; inset: 0; }
+/* Diaporama : même rendu en grand et dans l'aperçu, d'où les tailles relatives au cadre (cq). */
+.show { overflow: hidden; background: #000; container-type: size; }
+.slide { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
+.slide img { display: block; }
+.slide.full img { width: 100%; height: 100%; object-fit: cover; }
+.slide.blurry .haze { position: absolute; inset: -12%; width: 124%; height: 124%; filter: blur(5cqmin) brightness(.6); }
+.slide.blurry img { position: relative; max-width: 100cqw; max-height: 100cqh; width: 100cqw; height: 100cqh; object-fit: contain; }
+.slide.wall { background: radial-gradient(circle at 35% 15%, #fff, #f1f0ed 60%, #dedcd7); }
+.frame { border: 2.6cqmin solid; border-color: #ffffff4d #00000026 #00000059 #ffffff1f; box-shadow: 0 .5cqmin 1cqmin #0004, 0 3.5cqmin 6cqmin #0006, inset 0 0 0 .15cqmin #0005; }
+.frame.chene { background: repeating-linear-gradient(94deg, #0000 0 5px, #8a5a2426 5px 6px, #0000 6px 13px, #6e431a1f 13px 15px), linear-gradient(120deg, #d3a56a, #bd8846 45%, #cf9f62); }
+.frame.noyer { background: repeating-linear-gradient(94deg, #0000 0 4px, #1c0d0540 4px 5px, #0000 5px 12px, #2b150833 12px 14px), linear-gradient(120deg, #70462a, #54311b 50%, #6a4127); }
+.frame.noir { background: linear-gradient(120deg, #2b2b2b, #171717); }
+.mat { background: #fdfdfb; padding: 4.5cqmin; box-shadow: inset 0 .6cqmin 1.4cqmin #0005, inset 0 0 0 .1cqmin #0003; }
+.mat img { max-width: calc(94cqw - 20cqmin); max-height: calc(94cqh - 20cqmin); min-height: 30cqmin; box-shadow: 0 0 0 .15cqmin #0002; }
+.show .in { animation: 1.6s ease-in-out both show-fondu; }
+.show.glisse .in { animation-name: show-glisse; }
+.show.glisse .out { animation: 1.6s ease-in-out both show-sortie; }
+.show.flou .in { animation-name: show-flou; }
+.show.flou .out { animation: 1.6s ease-in-out both show-brume; }
+@keyframes show-fondu { from { opacity: 0; } }
+@keyframes show-glisse { from { transform: translateX(100%); } }
+@keyframes show-sortie { to { transform: translateX(-100%); } }
+@keyframes show-flou { from { opacity: 0; filter: blur(3cqmin); } }
+@keyframes show-brume { to { filter: blur(3cqmin); } }
+#setup { width: min(620px, calc(100vw - 24px)); }
+#setup-preview { position: relative; aspect-ratio: 16 / 10; max-height: 38dvh; margin-inline: auto; max-width: 100%; border-radius: 12px; margin-bottom: 8px; }
+#setup .setting { min-height: 0; padding: 10px 0; }
+#setup .segments { flex: 0 1 auto; }
+#setup .row.end { margin-top: 14px; }
+#folders-list { max-height: 44dvh; overflow: auto; }
 #veille::backdrop { background: #000; }
 #veille .dials { width: 100%; }
 #veille .tacho { --ink: #c4c4c4; --soft: #808080; --sunk: #1c1c1c; --series: #8f8f8f; --needle: #fff; color: #c4c4c4; }
@@ -381,6 +415,7 @@ a.tacho { background: var(--panel); }
 .setting strong { display: block; font-weight: 600; }
 .setting small { display: block; color: var(--soft); font-size: .92rem; overflow-wrap: anywhere; }
 .setting small.error { color: var(--ink); }
+.setting > select { flex: 0 0 170px; width: auto; }
 .setting > input:not([type=checkbox]) { flex: 0 1 240px; margin: 0; }
 .level { flex: 0 0 180px; height: 10px; border-radius: 5px; background: var(--sunk); overflow: hidden; }
 .level i { display: block; width: 0; height: 100%; border-radius: 5px; background: var(--slat); transition: width .1s; }
@@ -465,3 +500,35 @@ textarea { width: 100%; font: inherit; color: inherit; padding: 10px 12px; borde
 #invite-box input { flex: 1; min-width: 0; }
 
 #mic.hearing { background: var(--accent); color: var(--on-accent); }
+
+/* Tempo. Les trois couleurs sont celles du forfait ; le nom est toujours écrit. */
+#tempo:not(:empty) { margin-top: 20px; }
+#tempo .section-head { flex-wrap: wrap; }
+#tempo .section-head p { margin: 0; }
+#tempo .credit { max-width: none; margin: 0; }
+.tempo { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; text-align: center; }
+.tempo li { min-width: 0; }
+.tempo li > strong { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.tempo li > strong::first-letter { text-transform: uppercase; }
+.tempo li > small { color: var(--soft); }
+.tempo .color { display: grid; align-content: center; min-height: 84px; margin: 8px 0; border-radius: 14px; border: 2px solid var(--day); color: var(--ink); }
+.tempo .color b { font-size: 1.15rem; }
+.tempo .bleu { --day: #3d8bff; } .tempo .blanc { --day: #f4f6fa; } .tempo .rouge { --day: #e5343d; } .tempo .none { --day: var(--line); }
+.tempo .official .color { background: var(--day); color: #fff; }
+.tempo .official .color.bleu { background: #1767dd; border-color: #6aa8ff; }
+.tempo .official .color.rouge { background: #cc1f2b; border-color: #ff7a80; }
+.tempo .official .color.blanc { color: #14233c; }
+.tempo .odds { display: flex; gap: 2px; height: 8px; }
+.tempo .odds i { flex: 1 1 0; border-radius: 4px; background: var(--day); }
+#tempo-alert { display: flex; align-items: center; gap: 16px; max-width: 1320px; margin-bottom: 16px; padding: 12px 12px 12px 18px; border-radius: 16px; background: #b91c27; color: #fff; }
+#tempo-alert svg { flex: none; width: 30px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#tempo-alert p { flex: 1; margin: 0; max-width: none; }
+#tempo-alert strong, #tempo-alert p span { display: block; }
+#tempo-alert strong::first-letter { text-transform: uppercase; }
+#tempo-alert button { flex: none; background: #ffffff26; color: #fff; }
+@media (max-width: 700px) { .tempo { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px 8px; } .tempo li > strong { font-size: .82rem; } #tempo-alert { flex-wrap: wrap; } #tempo-alert p { flex: 1 1 200px; } }
+
+.legal { width: 100%; max-width: 760px; padding: 32px; line-height: 1.6; }
+.legal h2 { margin: 28px 0 8px; }
+.legal li { margin: 8px 0; }
+#login .about { margin: 18px 0 0; text-align: center; font-size: .9rem; }

@@ -88,6 +88,7 @@ function render() {
   if (pressing) return;
   noteChanges();
   followShutters();
+  renderTempoAlert();
   renderSleep();
   const trouble = state.accounts.filter((a) => a.status !== "ok");
   paint("links", trouble.map((a) => [a.label, a.status]), () => trouble.map((a) =>
@@ -333,10 +334,48 @@ const gauges = () => visible().filter((d) => ofShelly(d) && d.state.power !== un
 function renderEnergy() {
   const list = gauges();
   drawDials("dials", list, true);
+  renderTempo();
   // Un Shelly sans mesure de puissance n'a pas de cadran : on montre son panneau.
   const loose = boxesOf((b) => !list.some((d) => d.group === b.id));
   paint("loose", [loose, list.length, state.version], () => (loose.length ? loose.map(shellyPanel)
     : list.length || !state.version ? [] : [el("p", {}, "Aucun compteur Shelly. Ajoutez votre compte dans Paramètres.")]));
+}
+// ---------- Tempo ----------
+const COLORS = { bleu: "Bleu", blanc: "Blanc", rouge: "Rouge" };
+const tempoOn = () => localStorage.getItem("tempo") !== "no";
+const dayName = (iso, options = { weekday: "long" }) => local(iso).toLocaleDateString("fr-FR", options);
+function tempoDay(d, i) {
+  const chance = d.chances?.[d.color], name = i === 0 ? "Aujourd'hui" : i === 1 ? "Demain" : dayName(d.date);
+  const said = !d.color ? "couleur inconnue" : d.official ? `${COLORS[d.color]}, couleur officielle` : `prévision : ${Object.entries(d.chances).reverse().map(([c, v]) => `${COLORS[c].toLowerCase()} ${v} %`).join(", ")}`;
+  const bar = d.chances && el("span", { class: "odds" }, ...Object.entries(d.chances).filter(([, v]) => v > 0).map(([c, v]) => { const part = el("i", { class: c }); part.style.flexGrow = v; return part; }));
+  return el("li", { class: d.official ? "official" : "", title: said, "aria-label": `${name} : ${said}` },
+    el("strong", {}, name), el("small", {}, dayName(d.date, { day: "numeric", month: "short" })),
+    el("span", { class: `color ${d.color || "none"}` }, el("b", {}, d.color ? COLORS[d.color] : "?"), el("small", {}, d.official ? "Officiel" : chance === undefined ? "Pas de prévision" : `${chance} %`)),
+    bar || el("span", { class: "odds empty" }));
+}
+function renderTempo() {
+  const t = tempoOn() ? state.tempo : null;
+  paint("tempo", [t], () => (t ? [el("section", { class: "panel" },
+    el("div", { class: "section-head" }, el("h2", {}, "Tempo"),
+      t.left && el("p", { class: "soft" }, `Reste cette saison : ${plural(t.left.rouge, "rouge", "rouges")}, ${plural(t.left.blanc, "blanc", "blancs")}, ${plural(t.left.bleu, "bleu", "bleus")}`)),
+    el("ol", { class: "tempo" }, ...t.days.map(tempoDay)),
+    el("p", { class: "soft credit" }, "Officiel : couleur publiée par RTE. Pourcentage : estimation de ", el("a", { href: "https://www.calendrier-tempo.fr", target: "_blank", rel: "noopener noreferrer" }, "calendrier-tempo.fr"), ", qui peut se tromper. Un jour Tempo va de 6 h à 6 h."))] : []));
+}
+// La veille d'un jour rouge officiel. Fermée, la bannière ne revient que pour un autre jour rouge.
+function redTomorrow() {
+  const next = tempoOn() && state.tempo?.days[1];
+  return next && next.official && next.color === "rouge" && localStorage.getItem("tempo-seen") !== next.date ? next : null;
+}
+function renderTempoAlert() {
+  const red = redTomorrow(), begun = red && red.date === iso(new Date());  // entre minuit et 6 h, « demain » est déjà là
+  $("tempo-alert").hidden = !red;
+  setText("veille-tempo", red ? (begun ? "Jour rouge à partir de 6 h" : "Demain : jour rouge") : "");
+  $("veille-tempo").hidden = !red || stage !== "dials";
+  paint("tempo-alert", [red?.date, begun], () => (red ? [
+    svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, svg("path", { d: "M12 4L2.500 20h19zM12 10v5M12 17.500v.5" })),
+    el("p", {}, el("strong", {}, begun ? "Jour rouge Tempo aujourd'hui, à partir de 6 h" : `Demain, ${dayName(red.date, { weekday: "long", day: "numeric", month: "long" })} : jour rouge Tempo`),
+      el("span", {}, "L'électricité coûtera beaucoup plus cher de 6 h à 22 h. Décalez les machines, le four et la recharge.")),
+    el("button", { type: "button", "aria-label": "Fermer l'alerte Tempo", onclick: () => { localStorage.setItem("tempo-seen", red.date); render(); } }, "Fermer")] : []));
 }
 const boxesOf = (keep) => state.boxes.filter(keep).map((b) => ({
   ...b, uptime: Math.floor((b.uptime || 0) / 60) * 60, channels: visible().filter((d) => d.group === b.id).map((d) => ({ ...d, measured: undefined })),
@@ -970,8 +1009,9 @@ function openAccount(brand) {
 }
 for (const brand of ["tahoma", "shelly"]) $(`add-${brand}`).addEventListener("click", () => openAccount(brand));
 $("account-cancel").addEventListener("click", () => $("account").close());
-const PARTS = ["connexions", "voix", "meteo", "ecran", "compte"];
+const PARTS = ["connexions", "voix", "meteo", "ecran", "veilles", "compte"];
 let me = { owner: false, local: false };
+let google = {};
 function loadMe() {
   return api("/api/me", undefined, "GET").then((found) => {
     me = found;
@@ -1050,6 +1090,7 @@ function renderSettings() {
   setText("menu-connexions", failing ? "À vérifier" : plural(state.accounts.length, "compte", "comptes"));
   setText("menu-voix", $("ear").checked ? `« ${$("keyword").value} »` : "Écoute désactivée");
   setText("menu-meteo", w?.place || "Commune à choisir");
+  renderSleepSettings();
   setText("menu-ecran", dark() ? "Sombre" : "Clair");
   for (const b of $("theme").children) b.setAttribute("aria-pressed", String((b.value === "dark") === dark()));
   for (const brand of ["tahoma", "shelly"]) {
@@ -1384,7 +1425,6 @@ $("speak").addEventListener("change", (e) => localStorage.setItem("speak", e.tar
 
 // ---------- Veille ----------
 // Après 5 minutes sans toucher l'écran, sans commande vocale ni appareil qui change : écran noir et cadrans.
-const IDLE = 5 * 60 * 1000;
 let lastActivity = Date.now();
 let lastStates = "";
 for (const type of ["pointerdown", "pointermove", "keydown", "wheel", "touchstart"]) addEventListener(type, () => { lastActivity = Date.now(); }, { passive: true, capture: true });
@@ -1393,26 +1433,296 @@ function noteChanges() {
   if (now !== lastStates) lastActivity = Date.now();
   lastStates = now;
 }
-function sleep() {
+// Réglages propres à cet écran.
+const pick = (key, choices, usual) => { const v = localStorage.getItem(key); return v in choices ? v : usual; };
+const DELAYS = { 1: "1 minute", 2: "2 minutes", 5: "5 minutes", 10: "10 minutes", 15: "15 minutes", 30: "30 minutes", 60: "1 heure" };
+const THEMES = { tableau: "Tableau", plein: "Plein écran", flou: "Fond flou" };
+const FRAMES = { chene: "Chêne", noyer: "Noyer", noir: "Noir" };
+const EVERY = { 30: "30 s", 60: "1 min", 300: "5 min" };  // 30 s au moins, pour laisser le temps au préchargement
+const EFFECTS = { fondu: "Fondu", glisse: "Glissement", flou: "Flou" };
+const saver = () => ({
+  dials: localStorage.getItem("sleep-dials") !== "no", photos: localStorage.getItem("sleep-photos") === "yes",
+  after: Number(pick("sleep-after", DELAYS, "5")), next: Number(pick("photos-after", DELAYS, "5")),
+  theme: pick("show-theme", THEMES, "tableau"), frame: pick("show-frame", FRAMES, "chene"),
+  every: Number(pick("show-every", EVERY, "30")), effect: pick("show-effect", EFFECTS, "fondu"),
+});
+let sleptAt = 0;
+let stage = "";  // "dials" ou "photos"
+function sleep(wanted) {
   if ($("veille").open) return;
-  sessionStorage.setItem("veille", "1");  // une mise à jour de l'application ne réveille pas l'écran
+  const s = saver();
+  sleptAt = Date.now();
+  setStage(wanted || (s.dials ? "dials" : "photos"));
   $("veille").showModal();
+  if (s.photos || stage === "photos") show.prepare();
   renderSleep();
+}
+function setStage(next) {
+  stage = next;
+  sessionStorage.setItem("veille", stage);  // une mise à jour de l'application ne réveille pas l'écran
+  $("veille-dials").hidden = stage !== "dials";
+  $("veille-photos").hidden = stage !== "photos";
+  $("veille-note").hidden = true;
+  renderTempoAlert();
+  if (stage === "photos") show.start(); else show.stop();
 }
 function renderSleep() {
   if (!$("veille").open) return;
-  drawDials("veille-dials", gauges(), false);
+  if (stage === "dials") {
+    const s = saver();
+    if (s.photos && show.ready() && Date.now() - sleptAt >= s.next * 60000) return setStage("photos");
+    drawDials("veille-dials", gauges(), false);
+  }
   // Léger déplacement chaque minute, pour ne pas marquer l'écran.
   const minute = Math.floor(Date.now() / 60000);
-  $("veille-dials").style.translate = `${[0, 14, 0, -14][minute % 4]}px ${[-10, 0, 10, 0][minute % 4]}px`;
+  for (const id of ["veille-dials", "veille-note", "veille-tempo"]) $(id).style.translate = `${[0, 14, 0, -14][minute % 4]}px ${[-10, 0, 10, 0][minute % 4]}px`;
 }
 $("veille").addEventListener("click", () => $("veille").close());
 $("veille").addEventListener("keydown", (e) => { e.preventDefault(); $("veille").close(); });
 $("veille").addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && Math.abs(e.movementX) + Math.abs(e.movementY) > 4) $("veille").close(); });
-$("veille").addEventListener("close", () => { sessionStorage.removeItem("veille"); lastActivity = Date.now(); render(); });
-$("sleep-now").addEventListener("click", sleep);
-setInterval(() => { if (!document.hidden && !recognition && !pending && Date.now() - lastActivity >= IDLE) sleep(); }, 1000);
-if (sessionStorage.getItem("veille")) sleep();
+$("veille").addEventListener("close", () => { sessionStorage.removeItem("veille"); stage = ""; show.stop(); show.empty(); lastActivity = Date.now(); render(); });
+$("sleep-now").addEventListener("click", () => sleep("dials"));
+$("photos-now").addEventListener("click", () => sleep("photos"));
+setInterval(() => {
+  const s = saver();
+  if ((s.dials || s.photos) && !document.hidden && !recognition && !pending && !document.querySelector("dialog[open]") && Date.now() - lastActivity >= s.after * 60000) sleep();
+}, 1000);
+
+// ---------- Diaporama ----------
+// Les photos passent par lots de dix : pendant qu'un lot défile, le suivant se charge en mémoire et l'ancien
+// est oublié. Rien n'est écrit sur la tablette.
+const BATCH = 10;
+const show = (() => {
+  let known = [], readAt = 0, order = [], at = -1, timer = 0, problem = "", preparing = null, run = 0;
+  const loaded = new Map();  // rang -> image prête, ou null si elle est illisible
+  const asked = new Set();
+  const size = () => Math.min(2560, Math.max(800, Math.ceil(Math.max(innerWidth, innerHeight) * Math.min(devicePixelRatio || 1, 2) / 320) * 320));
+  async function readList() {
+    if (known.length && Date.now() - readAt < 3600000) return;
+    const { photos } = await api("/api/photos", undefined, "GET");
+    [known, readAt] = [photos, Date.now()];
+    problem = known.length ? "" : "Aucune photo dans le dossier choisi.";
+  }
+  function extend(until) {  // un nouveau tour mélangé quand toutes sont passées
+    while (known.length && order.length <= until) {
+      const turn = [...known];
+      for (let i = turn.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [turn[i], turn[j]] = [turn[j], turn[i]]; }
+      if (turn.length > 1 && turn[0] === order.at(-1)) turn.push(turn.shift());
+      order.push(...turn);
+    }
+  }
+  function load(rank, mine) {
+    return new Promise((done) => {
+      const img = new Image();
+      const end = (ok) => { if (mine === run) loaded.set(rank, ok ? img : null); done(); };
+      img.onload = () => end(true);
+      img.onerror = () => end(false);
+      img.alt = "";
+      img.src = `/api/photos/${encodeURIComponent(order[rank])}?size=${size()}`;
+    });
+  }
+  async function loadBatch(batch) {
+    if (asked.has(batch)) return;
+    asked.add(batch);
+    const mine = run;
+    try { await readList(); } catch (e) { if (!known.length) { problem = e.message; asked.delete(batch); return; } }
+    if (mine !== run) return;
+    extend((batch + 1) * BATCH);
+    if (!order.length) return asked.delete(batch);
+    for (let i = batch * BATCH; i < (batch + 1) * BATCH; i += 2) {
+      if (mine !== run) return;
+      await Promise.all([load(i, mine), load(i + 1, mine)]);
+    }
+  }
+  const firstReady = (from) => { for (let i = from; i < from + BATCH * 2; i++) if (loaded.get(i)) return i; return -1; };
+  async function step() {
+    clearTimeout(timer);
+    if (stage !== "photos") return;
+    const s = saver(), mine = run, next = firstReady(at + 1);
+    if (next < 0) {
+      // Pas encore prête : l'image actuelle reste en place. Un lot entièrement en échec est redemandé.
+      const batch = Math.floor(Math.max(0, at + 1) / BATCH), ranks = Array.from({ length: BATCH }, (_, i) => batch * BATCH + i);
+      if (ranks.every((r) => loaded.has(r))) { at = batch * BATCH + BATCH - 1; if (!problem) problem = "Les photos ne se chargent pas."; }
+      loadBatch(Math.floor((at + 1) / BATCH));
+      if (!$("veille-photos").firstChild) { $("veille-note").textContent = problem || "Chargement des photos…"; $("veille-note").hidden = false; }
+      timer = setTimeout(step, problem ? 15000 : 1000);
+      return;
+    }
+    const img = loaded.get(next);
+    try { await img.decode(); } catch { /* affichée quand même */ }
+    if (mine !== run || stage !== "photos") return;
+    at = next;
+    problem = "";
+    $("veille-note").hidden = true;
+    present($("veille-photos"), img, s);
+    const batch = Math.floor(at / BATCH);
+    loadBatch(batch).then(() => loadBatch(batch + 1));
+    for (const rank of loaded.keys()) if (rank < at - 1) loaded.delete(rank);
+    timer = setTimeout(step, Math.max(30, s.every) * 1000);
+  }
+  return {
+    prepare() { loadBatch(Math.floor(Math.max(0, at + 1) / BATCH)); },
+    ready: () => firstReady(at + 1) >= 0,
+    start() { step(); },
+    stop() { clearTimeout(timer); $("veille-photos").replaceChildren(); },
+    empty() { run++; loaded.clear(); asked.clear(); at = -1; order = []; },
+    forget() { this.empty(); known = []; readAt = 0; problem = ""; },
+    sample: () => known,
+  };
+})();
+// Pose une image selon le thème et fait sortir la précédente avec l'effet choisi.
+function present(box, img, s) {
+  const old = [...box.children], src = img.currentSrc || img.src;
+  let slide;
+  if (s.theme === "tableau") slide = el("div", { class: "slide wall" }, el("div", { class: `frame ${s.frame}` }, el("div", { class: "mat" }, img)));
+  else if (s.theme === "flou") {
+    const back = el("canvas", { class: "haze", width: 48, height: 30 });
+    try { back.getContext("2d").drawImage(img, 0, 0, 48, 30); } catch { /* fond uni */ }
+    slide = el("div", { class: "slide blurry" }, back, img);
+  } else slide = el("div", { class: "slide full" }, img);
+  slide.dataset.src = src;
+  box.className = `show ${s.effect}`;
+  if (old.length) slide.classList.add("in");
+  box.append(slide);
+  for (const o of old) { o.classList.remove("in"); o.classList.add("out"); }
+  setTimeout(() => old.forEach((o) => o.remove()), 1700);
+}
+
+// ---------- Réglages des veilles ----------
+function options(select, choices, key, usual) {
+  select.replaceChildren(...Object.entries(choices).map(([v, text]) => el("option", { value: v }, text)));
+  select.value = pick(key, choices, usual);
+  select.addEventListener("change", () => { localStorage.setItem(key, select.value); render(); });
+}
+options($("sleep-after"), DELAYS, "sleep-after", "5");
+options($("photos-after"), DELAYS, "photos-after", "5");
+for (const id of ["sleep-dials", "sleep-photos"]) {
+  $(id).checked = saver()[id.slice(6)];
+  $(id).addEventListener("change", () => { localStorage.setItem(id, $(id).checked ? "yes" : "no"); render(); });
+}
+function renderSleepSettings() {
+  const s = saver(), folder = google.folder;
+  setText("menu-veilles", !s.dials && !s.photos ? "Désactivées" : `Après ${DELAYS[s.after]}`);
+  setText("photos-text", folder ? `Dossier « ${folder.name} » de Google Drive.` : "Connectez Google Drive et choisissez un dossier dans Connexions.");
+  $("sleep-photos").disabled = !folder && !s.photos;
+  $("photos-now").disabled = !folder;
+  $("photos-delay").hidden = !s.dials || !s.photos;
+  $("sleep-after").disabled = !s.dials && !s.photos;
+  setText("photos-style", [THEMES[s.theme], s.theme === "tableau" && FRAMES[s.frame], EVERY[s.every], EFFECTS[s.effect]].filter(Boolean).join(" · "));
+}
+const SETUP = { "show-theme": [THEMES, "theme"], "show-frame": [FRAMES, "frame"], "show-every": [EVERY, "every"], "show-effect": [EFFECTS, "effect"] };
+let previews = [];
+function drawSetup() {
+  const s = saver();
+  for (const [id, [choices, name]] of Object.entries(SETUP))
+    $(id).replaceChildren(...Object.entries(choices).map(([v, text]) => el("button", {
+      type: "button", "aria-pressed": String(String(s[name]) === v), onclick: () => { localStorage.setItem(id, v); drawSetup(); render(); },
+    }, text)));
+  $("show-frame-line").hidden = s.theme !== "tableau";
+  const next = previews.length ? previews.push(previews.shift()) && previews.at(-1) : null;
+  if (next) present($("setup-preview"), next.cloneNode(), s);
+}
+// Aperçu : deux photos du dossier, ou deux paysages dessinés s'il n'y en a pas.
+function landscape(sky, hill, sun) {
+  const c = el("canvas", { width: 480, height: 320 }), g = c.getContext("2d"), shade = g.createLinearGradient(0, 0, 0, 320);
+  sky.forEach((color, i) => shade.addColorStop(i, color));
+  g.fillStyle = shade; g.fillRect(0, 0, 480, 320);
+  g.fillStyle = "#fff6d8"; g.beginPath(); g.arc(sun, 110, 26, 0, 7); g.fill();
+  hill.forEach((color, i) => { g.fillStyle = color; g.beginPath(); g.ellipse(140 + i * 210, 330 + i * 12, 300, 150 - i * 30, 0, 0, 7); g.fill(); });
+  const img = new Image();
+  img.alt = "";
+  img.src = c.toDataURL("image/jpeg", .9);
+  return img;
+}
+$("photos-setup").addEventListener("click", async () => {
+  previews = [landscape(["#8fc3ea", "#f7e3c4"], ["#5f8f6b", "#3f6f57"], 350), landscape(["#3d3f74", "#ee9a6b"], ["#5a4a6e", "#352f4d"], 130)];
+  $("setup-preview").replaceChildren();
+  $("setup").showModal();
+  drawSetup();
+  if (!google.folder) return;
+  try {
+    const { photos } = await api("/api/photos", undefined, "GET");
+    const some = photos.slice(0, 2).map((id) => { const i = new Image(); i.alt = ""; i.src = `/api/photos/${encodeURIComponent(id)}?size=800`; return i; });
+    await Promise.all(some.map((i) => i.decode()));
+    if (some.length) { previews = some.length > 1 ? some : [some[0], some[0].cloneNode()]; drawSetup(); }
+  } catch { /* les paysages dessinés suffisent */ }
+});
+$("setup-close").addEventListener("click", () => $("setup").close());
+
+// ---------- Google Drive ----------
+function loadGoogle() {
+  return api("/api/google", undefined, "GET").then((found) => {
+    if (found.folder?.id !== google.folder?.id) show.forget();
+    google = found;
+    renderGoogle();
+    render();
+  }, () => {});
+}
+function renderGoogle() {
+  const { ready, email, folder, broken } = google, local = google.back && google.back !== location.origin;
+  $("add-google").hidden = !me.owner || !ready || (Boolean(email) && !broken) || local;
+  $("add-google").textContent = broken ? "Reconnecter" : "Connecter";
+  $("add-google").classList.add("primary");
+  $("google").replaceChildren(...[
+    ready === false && el("p", { class: "soft note" }, "La clé Google n'est pas encore installée sur le serveur. La marche à suivre est dans le fichier README, partie « Photos de la veille »."),
+    ready && local && me.owner && (!email || broken) && el("p", { class: "notice" }, "Google n'accepte pas l'adresse de cette page. Ouvrez ", el("a", { href: `${google.back}/#reglages/connexions` }, google.back), " sur ce PC et connectez Google depuis là. Une seule fois suffit."),
+    email && setting(broken ? "À reconnecter" : "Connecté", email, me.owner && el("button", { type: "button", onclick: () => {
+      if (confirm("Retirer Google Drive ? Vos photos restent dans Google, l'application n'y aura plus accès.")) api("/api/google", undefined, "DELETE").then(loadGoogle, (e) => alertUser(e.message));
+    } }, "Retirer")),
+    email && !broken && setting("Dossier des photos", folder ? folder.name : "Aucun dossier choisi", me.owner && el("button", { type: "button", class: folder ? "" : "primary", onclick: () => openFolders() }, folder ? "Changer" : "Choisir le dossier")),
+  ].filter(Boolean));
+}
+$("add-google").addEventListener("click", async () => {
+  try { location.href = (await api("/api/google/start", {})).url; } catch (e) { alertUser(e.message); }
+});
+let trail = [];
+function openFolders() {
+  trail = [{ id: "root", name: "Mon Drive" }];
+  $("folders").showModal();
+  readFolder();
+}
+async function readFolder() {
+  const here = trail.at(-1);
+  $("folders-path").textContent = trail.map((f) => f.name).join(" › ");
+  $("folders-state").textContent = "Lecture du dossier…";
+  $("folders-use").disabled = true;
+  $("folders-list").replaceChildren();
+  const into = (f) => el("button", { type: "button", class: "found", onclick: () => { trail.push(f); readFolder(); } }, f.name);
+  try {
+    const { folders, photos } = await api(`/api/google/folders?${new URLSearchParams({ parent: here.id })}`, undefined, "GET");
+    if (here !== trail.at(-1)) return;
+    $("folders-list").replaceChildren(...[
+      trail.length > 1 && el("button", { type: "button", class: "found", onclick: () => { trail.pop(); readFolder(); } }, "‹ Retour"),
+      ...folders.map(into), trail.length === 1 && into({ id: "shared", name: "Partagés avec moi" })].filter(Boolean));
+    $("folders-state").textContent = here.id === "shared" ? "Ouvrez un dossier partagé." : `${photos >= 1000 ? "Plus de 1 000" : photos || "Aucune"} photo${photos > 1 ? "s" : ""} ici. Celles des sous-dossiers seront aussi affichées.`;
+    $("folders-use").disabled = here.id === "shared";
+  } catch (e) {
+    $("folders-state").textContent = e.message;
+    if (trail.length > 1) $("folders-list").replaceChildren(el("button", { type: "button", class: "found", onclick: () => { trail.pop(); readFolder(); } }, "‹ Retour"));
+  }
+}
+$("folders-cancel").addEventListener("click", () => $("folders").close());
+$("folders-use").addEventListener("click", async () => {
+  $("folders-use").disabled = true;
+  $("folders-state").textContent = "Recherche des photos…";
+  try {
+    const { photos } = await api("/api/google/folder", { id: trail.at(-1).id });
+    show.forget();
+    if (photos && localStorage.getItem("sleep-photos") === null) { localStorage.setItem("sleep-photos", "yes"); $("sleep-photos").checked = true; }
+    $("folders").close();
+    await loadGoogle();
+    reply(photos ? `${plural(photos, "photo trouvée", "photos trouvées")}. Réglez leur affichage dans Veilles.` : "Aucune photo dans ce dossier.");
+  } catch (e) { $("folders-state").textContent = e.message; $("folders-use").disabled = false; }
+});
+// Retour de la page de connexion Google
+async function googleReturn() {
+  const end = location.hash.split("/")[2];
+  if (!end?.startsWith("google")) return;
+  history.replaceState(null, "", "#reglages/connexions");
+  if (end === "google-erreur") return api("/api/google/problem", undefined, "GET").then((r) => alertUser(r.detail), (e) => alertUser(e.message));
+  if (!google.folder) openFolders();
+}
+if (sessionStorage.getItem("veille")) sleep(sessionStorage.getItem("veille") === "photos" ? "photos" : undefined);
 
 // Sur une tablette, l'écran ne doit pas s'éteindre tout seul.
 let lock = null;
@@ -1422,6 +1732,8 @@ async function keepAwake() {
 }
 keepAwake();
 addEventListener("pointerdown", keepAwake);
+$("tempo-on").checked = tempoOn();
+$("tempo-on").addEventListener("change", () => { localStorage.setItem("tempo", $("tempo-on").checked ? "yes" : "no"); render(); });
 $("fullscreen").closest(".setting").hidden = !document.documentElement.requestFullscreen;
 $("fullscreen").addEventListener("click", () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
 
@@ -1486,7 +1798,7 @@ $("invert").addEventListener("click", () => setTheme(dark() ? "light" : "dark"))
 $("theme").addEventListener("click", (e) => { if (e.target.value) setTheme(e.target.value); });
 document.addEventListener("fullscreenchange", () => { $("fullscreen").textContent = document.fullscreenElement ? "Quitter" : "Activer"; });
 applyTheme();
-loadMe();
+loadMe().then(loadGoogle).then(googleReturn);
 shellyReturn();
 navigate();
 refresh();

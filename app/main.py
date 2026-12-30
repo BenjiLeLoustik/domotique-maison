@@ -20,8 +20,10 @@ from .auth import COOKIE, LIFE, Auth, matches, secret, suggestion
 from .db import Db
 from .energy import Energy
 from .hub import Hub
+from .photos import RETURN, Photos, SignIn, client as google_client
 from .providers import ChoiceNeeded, ProviderError, server_of
 from .store import Store
+from .tempo import Tempo
 from .weather import Weather
 
 # httpx écrit l'URL complète des requêtes, donc la clé Shelly : on le fait taire.
@@ -36,6 +38,9 @@ VERSION = hashlib.sha256(b"".join(f.read_bytes() for f in sorted(STATIC.iterdir(
 LOCAL = os.environ.get("LOCAL_DEVICES") == "1"
 MAX_HOMES, MAX_MEMBERS, MAX_ACCOUNTS, MAX_PROGRAMS = 100, 20, 10, 50
 hearing = asyncio.Semaphore(2)
+# Google ne revient que vers une adresse publique ou « localhost » : sur un PC, la connexion se fait par cette dernière.
+BACK = (os.environ.get("GOOGLE_BACK") or os.environ.get("SITE", "")).rstrip("/")
+sign_ins = SignIn()
 hashing = asyncio.Semaphore(2)  # chaque calcul occupe 32 Mo
 
 
@@ -45,6 +50,7 @@ class House:
     def __init__(self, db: Db, home: str):
         self.hub = Hub(Store(db, home), Energy(db, home))
         self.weather = Weather(self.hub.store)
+        self.photos = Photos(self.hub.store)
         self.ears: dict[str, ear.Listener] = {}
         self.hub.start()
         self.reader = asyncio.create_task(self.weather.run())
@@ -52,27 +58,33 @@ class House:
     async def stop(self) -> None:
         self.reader.cancel()
         await self.weather.http.aclose()
+        await self.photos.http.aclose()
         await self.hub.stop()
 
 
 auth: Auth
+tempo: Tempo
 houses: dict[str, House] = {}
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global auth
+    global auth, tempo
     auth = Auth(Db(os.environ.get("DATA_DIR", "data")))
     houses.clear()
     houses.update({home: House(auth.db, home) for home in auth.homes()})
+    tempo = Tempo()
+    colors = asyncio.create_task(tempo.run())
     yield
+    colors.cancel()
+    await tempo.http.aclose()
     await asyncio.gather(*(h.stop() for h in houses.values()))
 
 
 app = FastAPI(title="Domotique maison", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 
-PUBLIC = {"/healthz", "/connexion", "/api/login", "/api/register", "/api/reset", "/connexion.js", "/style.css", "/icon.svg", "/manifest.json"}
+PUBLIC = {"/healthz", "/connexion", "/confidentialite", "/api/login", "/api/register", "/api/reset", "/connexion.js", "/style.css", "/icon.svg", "/manifest.json"}
 
 
 def set_cookie(response: Response, token: str) -> None:
@@ -95,7 +107,7 @@ async def guard(request: Request, call_next):
     response = await call_next(request)
     if session and session[1] and request.url.path not in ("/api/login", "/api/register", "/api/reset", "/api/logout", "/api/password", "/api/leave"):
         set_cookie(response, token)
-    response.headers["Cache-Control"] = "no-cache"
+    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
     response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'; base-uri 'none'"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "same-origin"
@@ -347,6 +359,11 @@ def login_page():
     return FileResponse(STATIC / "connexion.html")
 
 
+@app.get("/confidentialite")
+def privacy_page():
+    return FileResponse(STATIC / "confidentialite.html")
+
+
 @app.post("/api/login")
 async def login(body: Login, request: Request, response: Response):
     uid, user = await verify(request, body.email, body.password, "E-mail ou mot de passe incorrect.", 401)
@@ -469,7 +486,7 @@ async def me(user: User, request: Request):
 @app.get("/api/state")
 async def state(user: User, house: Mine):
     return {"version": VERSION, "accounts": [a if user["owner"] else {**a, "detail": ""} for a in house.hub.accounts()], "devices": house.hub.devices(hidden=True), "scenes": house.hub.scenes(),
-            "boxes": house.hub.boxes(), "programs": house.hub.programs(), "weather": house.weather.report()}
+            "boxes": house.hub.boxes(), "programs": house.hub.programs(), "weather": house.weather.report(), "tempo": tempo.report()}
 
 
 @app.get("/api/energy")
@@ -641,6 +658,74 @@ async def listen(request: Request, house: Mine, keyword: Keyword, id: Annotated[
             listener.busy = False
     async with hearing:
         return await asyncio.to_thread(work)
+
+
+# ---------- Photos de la veille ----------
+FolderId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{4,100}$")]
+
+
+class FolderIn(BaseModel):
+    id: FolderId
+
+
+@app.get("/api/google")
+async def google(_: User, house: Mine):
+    return {"ready": google_client(auth.db) is not None, "back": BACK, **house.photos.report()}
+
+
+@app.post("/api/google/start")
+async def google_start(user: Owner, request: Request):
+    if not (key := google_client(auth.db)):
+        raise HTTPException(400, "La clé Google n'est pas encore installée sur le serveur.")
+    if request.headers.get("origin") != BACK:
+        raise HTTPException(409, f"Google n'accepte pas cette adresse. Ouvrez {BACK}, connectez-vous, puis connectez Google depuis là. Une seule fois suffit.")
+    return {"url": sign_ins.begin(key, user["id"], BACK + RETURN)}
+
+
+@app.get(RETURN)
+async def google_return(user: Owner, house: Mine, state: str = "", code: str = "", error: str = ""):
+    try:
+        started = sign_ins.finish(state, user["id"])
+        if error or not code:
+            raise ProviderError("Connexion Google annulée.")
+        await house.photos.connect(google_client(auth.db) or {"id": "", "secret": ""}, code, started["proof"], started["back"])
+    except ProviderError as e:
+        house.photos.problem = str(e)
+        return RedirectResponse("/#reglages/connexions/google-erreur", 303)
+    return RedirectResponse("/#reglages/connexions/google", 303)
+
+
+@app.get("/api/google/problem")
+async def google_problem(_: Owner, house: Mine):
+    return {"detail": house.photos.problem or "Connexion Google impossible."}
+
+
+@app.delete("/api/google")
+async def google_stop(_: Owner, house: Mine):
+    await house.photos.disconnect()
+    return {"ok": True}
+
+
+@app.get("/api/google/folders")
+async def google_folders(_: Owner, house: Mine, parent: FolderId = "root"):
+    return await house.photos.folders(parent, google_client(auth.db))
+
+
+@app.post("/api/google/folder")
+async def google_folder(f: FolderIn, _: Owner, house: Mine):
+    await house.photos.choose(f.id, google_client(auth.db))
+    return {"photos": len(await house.photos.list(google_client(auth.db)))}
+
+
+@app.get("/api/photos")
+async def photo_list(_: User, house: Mine):
+    return {"photos": await house.photos.list(google_client(auth.db))}
+
+
+@app.get("/api/photos/{photo}")
+async def photo(photo: FolderId, _: User, house: Mine, size: Annotated[int, Query(ge=400, le=2560)] = 1920):
+    body, kind = await house.photos.image(photo, size, google_client(auth.db))
+    return Response(body, media_type=kind)
 
 
 @app.post("/api/voice")
