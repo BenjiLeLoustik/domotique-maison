@@ -81,7 +81,7 @@ Après 5 minutes sans toucher l'écran, sans commande vocale et sans appareil Ta
 ## Mot-clé vocal
 
 Paramètres > Voix : activer l'écoute permanente et choisir le mot-clé (« Ok Maison » par défaut). Le réglage est propre à chaque écran.
-Le navigateur ne transmet au serveur que les moments où quelqu'un parle (`app/static/micro.js`). Le serveur retire le bruit de fond, guette le mot-clé, puis transcrit l'ordre avec les noms des appareils de la maison.
+Le navigateur ne transmet au serveur que les moments où quelqu'un parle (`app/static/micro.js`). Le son arrive par morceaux et il est analysé au fil de l'eau. Le serveur retire le bruit de fond, guette le mot-clé, puis transcrit l'ordre avec les noms des appareils de la maison.
 
 ## Programmes
 

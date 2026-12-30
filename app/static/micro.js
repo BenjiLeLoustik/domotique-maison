@@ -1,6 +1,6 @@
-// Découpe le son du micro : n'envoie que les moments où quelqu'un parle.
+// N'envoie que les moments où quelqu'un parle, par morceaux d'un quart de seconde : ils sont analysés au fil de l'eau.
 // Le seuil suit le bruit de la pièce, si bien qu'une voix calme et éloignée suffit à le dépasser.
-const FRAME = 320, BEFORE = 50, PAUSE = 35, LONGEST = 500, OVERLAP = 75;  // en trames de 20 ms
+const FRAME = 320, BEFORE = 50, PAUSE = 30, CHUNK = 12;  // en trames de 20 ms
 class Micro extends AudioWorkletProcessor {
   constructor() {
     super();
@@ -11,7 +11,7 @@ class Micro extends AudioWorkletProcessor {
     this.reset();
     this.port.onmessage = () => this.reset();
   }
-  reset() { this.kept = []; this.recent = []; this.speech = false; this.loud = this.quiet = 0; }
+  reset() { this.kept = []; this.recent = []; this.speech = this.sent = false; this.loud = this.quiet = 0; }
   process([[input]]) {
     if (input) for (const v of input) {
       this.frame[this.filled++] = v;
@@ -42,16 +42,17 @@ class Micro extends AudioWorkletProcessor {
     }
     if (loud) this.loud++;
     this.quiet = ratio < 2 ? this.quiet + 1 : 0;
-    if (this.quiet >= PAUSE) { this.send(); this.reset(); }
-    else if (this.kept.length >= LONGEST) { this.send(); this.kept = this.kept.slice(-OVERLAP); this.loud = 0; }
+    const end = this.quiet >= PAUSE;
+    if (!this.sent && this.loud < 9) { if (end) this.reset(); return; }  // un choc, une porte : pas une voix
+    if (end || !this.sent || this.kept.length >= CHUNK) this.send(end);
+    if (end) this.reset();
   }
-  send() {
-    if (this.loud < 12) return;  // un choc, une porte : pas une voix
-    let peak = 1e-6;
-    for (const f of this.kept) for (const v of f) peak = Math.max(peak, Math.abs(v));
-    const sound = new Int16Array(this.kept.length * FRAME);
-    this.kept.forEach((f, i) => f.forEach((v, j) => { sound[i * FRAME + j] = v / peak * 29000; }));
-    this.port.postMessage({ sound: sound.buffer, seconds: sound.length / 16000 }, [sound.buffer]);
+  send(end) {
+    const sound = new Float32Array(this.kept.length * FRAME);
+    this.kept.forEach((f, i) => sound.set(f, i * FRAME));
+    this.kept = [];
+    this.port.postMessage({ sound, start: !this.sent, end }, [sound.buffer]);
+    this.sent = true;
   }
 }
 registerProcessor("micro", Micro);

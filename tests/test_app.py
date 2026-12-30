@@ -411,29 +411,50 @@ def test_listening_from_afar():
     far += rng.normal(0, 1, len(far)) * np.sqrt((far ** 2).mean()) * .06
     house = (("cover", "VR Salon", ""), ("light", "Lumière Repas", ""))
     good = lambda t: "ferme" in t
-    pcm = lambda x: x.astype("<i2").tobytes()
-    assert ear.listen(pcm(far), "Ok Maison", house, False, good) == {"wake": True, "text": "ferme le volet du salon"}
-    assert not ear.listen(pcm(far), "Bonjour Paris", house, False, good)["wake"]
-    # Après « Ok maison » seul, le mot-clé n'est plus exigé, mais une conversation ne doit pas devenir un ordre.
-    order = pcm(voice_[int(1.45 * 16000):])
-    assert "ferme" in ear.listen(order, "Bonjour Paris", house, True, good)["text"]
+
+    def hear(x, keyword="Ok Maison", awake=False, listener=None):
+        listener = listener or ear.Listener(keyword, house)
+        listener.start(awake)
+        for i in range(0, len(x), 4000):
+            r = listener.feed(x[i:i + 4000], i + 4000 >= len(x), good)
+            if r["done"]:
+                return r, (i + 4000) / 16000
+    # L'ordre est rendu avant la fin de l'enregistrement, même si du bruit continue derrière.
+    longer = np.concatenate([far, rng.normal(0, 1, 48000) * np.abs(far[-3000:]).mean()])
+    r, at = hear(longer)
+    assert r == {"done": True, "wake": True, "text": "ferme le volet du salon"} and at < len(far) / 16000 + .5
+    assert not hear(far, "Bonjour Paris")[0]["wake"]
+    # Le mot-clé seul, puis l'ordre après une pause.
+    listener = ear.Listener("Ok Maison", house)
+    alone = np.concatenate([voice_[:int(1.42 * 16000)], np.zeros(8000)])
+    assert hear(alone, listener=listener)[0] == {"done": True, "wake": True, "text": ""}
+    order = np.concatenate([np.zeros(4000), voice_[int(1.45 * 16000):]])
+    assert "ferme" in hear(order, awake=True, listener=listener)[0]["text"]
+    assert "ferme" not in hear(order)[0]["text"]  # sans mot-clé, rien
+    # Sans mot-clé récent, une conversation ne doit pas devenir un ordre.
     said = lambda t: [{"word": w, "conf": 1.0} for w in t.split()]
     assert ear.certain(said("oui je confirme"), said("oui je confirme"))
     assert not ear.certain(said("la descends les stop le salon"), said("la raison est simple c'est bon"))
     assert not ear.certain([], [])
-    for silence in (b"", bytes(100), bytes(32000), pcm(rng.normal(0, 300, 48000))):
-        assert not ear.listen(silence, "Ok Maison", house, False, good)["wake"]
+    for silence in (np.zeros(50), np.zeros(16000), rng.normal(0, 300, 48000)):
+        assert not hear(silence)[0]["wake"]
     assert ear.unknown("Ok Maison") == [] and ear.unknown("Ok Zblurg") == ["zblurg"]
+    assert voice.sure("lance le programme nuit", [], [{"id": "n", "name": "Nuit"}])
+    assert not voice.sure("lance pour", [], [{"id": "j", "name": "Jour"}])
 
 
 def test_listen_route(tmp_path, monkeypatch):
     monkeypatch.setenv("DATA_DIR", str(tmp_path))
     with TestClient(main.app, base_url="https://testserver") as c:
         c.headers["X-Domotique"] = "1"
-        assert c.post("/api/listen?keyword=ok+maison", content=b"").status_code == 401
+        url = "/api/listen?keyword=ok+maison&id=abcdef12"
+        assert c.post(url, content=b"").status_code == 401
         assert sign_up(c).status_code == 201
-        assert c.post("/api/listen?keyword=ok+maison", content=bytes(32000)).json() == {"wake": False, "text": ""}
-        assert c.post("/api/listen?keyword=ok+maison", content=bytes(ear.LONGEST + 1)).status_code == 413
+        assert c.post(url, content=bytes(4000)).json() == {"done": True, "wake": False, "text": ""}  # suite d'une phrase inconnue
+        assert c.post(url + "&start=true", content=bytes(64000)).json() == {"done": False, "wake": False, "text": ""}
+        assert c.post(url + "&end=true", content=b"\xff" * 4001).json()["done"]
+        assert c.post(url, content=bytes(ear.LONGEST * 4 + 1)).status_code == 413
+        assert c.post("/api/listen?keyword=ok&id=..", content=b"").status_code == 422
         assert c.get("/api/keyword?word=ok+maison").json() == {"unknown": []}
 
 

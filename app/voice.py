@@ -374,3 +374,10 @@ def describe(d: dict) -> str:
     if "power" in s:
         out.append(f"{s['power']:g} watts".replace(".", ","))
     return ", ".join(out)
+
+
+def sure(text: str, devices: list[dict], scenes: list[dict]) -> bool:
+    """Ordre compris sans deviner : le nom d'un programme doit être dit en entier, pas seulement y ressembler."""
+    r = hear([text], "", devices, scenes)
+    said = norm(text).split()
+    return r.ok and all(set(norm(s["name"]).split()) <= set(said) for s in scenes if s["id"] in r.scenes)

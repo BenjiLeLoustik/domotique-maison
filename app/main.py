@@ -9,6 +9,7 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 
+import numpy as np
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -44,7 +45,7 @@ class House:
     def __init__(self, db: Db, home: str):
         self.hub = Hub(Store(db, home), Energy(db, home))
         self.weather = Weather(self.hub.store)
-        self.listening = 0
+        self.ears: dict[str, ear.Listener] = {}
         self.hub.start()
         self.reader = asyncio.create_task(self.weather.run())
 
@@ -605,24 +606,41 @@ async def check_keyword(word: Keyword, _: User):
 
 
 @app.post("/api/listen")
-async def listen(request: Request, house: Mine, keyword: Keyword, awake: bool = False):
-    """Quelques secondes de son (16 kHz, 16 bits, mono). Rien n'est enregistré ni commandé ici : la réponse est un texte."""
-    if house.listening >= 3:
+async def listen(request: Request, house: Mine, keyword: Keyword, id: Annotated[str, Query(pattern="^[a-z0-9]{8,32}$")],
+                 start: bool = False, end: bool = False, awake: bool = False):
+    """Un morceau de la voix en cours (16 kHz, mono, flottants). `id` : l'écran qui écoute.
+    Rien n'est enregistré ni commandé ici : la réponse est un texte."""
+    raw = bytearray()
+    async for part in request.stream():
+        raw += part
+        if len(raw) > ear.LONGEST * 4:
+            raise HTTPException(413, "Son trop long.")
+    sound = np.clip(np.nan_to_num(np.frombuffer(bytes(raw[:len(raw) // 4 * 4]), "<f4").astype(float)), -1, 1) * 32767
+    devices, scenes = house.hub.devices() + outside(house), house.hub.scenes()
+    known = (*((d["kind"], d["name"], d["room"] or "") for d in devices), *(("scene", s["name"], "") for s in scenes))
+    listener = house.ears.get(id)
+    if listener and listener.busy:
         raise HTTPException(429, "Trop de sons à la fois.")
-    house.listening += 1
-    try:
-        sound = bytearray()
-        async for part in request.stream():
-            sound += part
-            if len(sound) > ear.LONGEST:
-                raise HTTPException(413, "Son trop long.")
-        devices, scenes = house.hub.devices() + outside(house), house.hub.scenes()
-        known = (*((d["kind"], d["name"], d["room"] or "") for d in devices), *(("scene", s["name"], "") for s in scenes))
-        async with hearing:
-            return await asyncio.to_thread(ear.listen, bytes(sound), keyword, known, awake,
-                                           lambda text: voice.hear([text], "", devices, scenes).ok)
-    finally:
-        house.listening -= 1
+    if not start and not listener:
+        return {"done": True, "wake": False, "text": ""}
+
+    def work():
+        nonlocal listener
+        if start:
+            if not listener or (listener.keyword, listener.house) != (keyword, known):
+                listener = ear.Listener(keyword, known)
+            listener.start(awake)
+            house.ears.pop(id, None)
+            while len(house.ears) >= 4:
+                house.ears.pop(next(iter(house.ears)))
+            house.ears[id] = listener
+        listener.busy = True
+        try:
+            return listener.feed(sound, end, lambda text: voice.sure(text, devices, scenes))
+        finally:
+            listener.busy = False
+    async with hearing:
+        return await asyncio.to_thread(work)
 
 
 @app.post("/api/voice")

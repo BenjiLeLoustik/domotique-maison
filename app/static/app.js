@@ -1135,7 +1135,7 @@ function speak(text, then) {
   const turn = ++speaking;
   // Pendant ce temps, l'écoute ignore le micro : l'application s'écouterait parler.
   const done = () => { if (speaking !== turn) return; speaking = 0; clearTimeout(guard); ear?.node?.port.postMessage("reset"); then?.(); };
-  const guard = setTimeout(done, 20000);
+  const guard = setTimeout(done, 2000 + text.length * 90);  // certains navigateurs ne signalent pas la fin
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "fr-FR";
   u.onend = u.onerror = done;
@@ -1147,8 +1147,11 @@ function speak(text, then) {
 let ear = null;
 let earWait = 0;
 let awakeUntil = 0;
-let deafUntil = 0;
-let sending = 0;
+let chunks = [];     // morceaux de voix pas encore envoyés
+let sending = false;
+let turn = 0;        // prise de parole en cours
+let noticed = 0;     // la dernière où le mot-clé a été signalé
+const earId = [...crypto.getRandomValues(new Uint8Array(8))].map((n) => n.toString(16).padStart(2, "0")).join("");
 function earText(text) { $("ear-state").textContent = text; }
 function earReady() {
   if (!ear?.ctx) return;
@@ -1165,6 +1168,7 @@ async function startEar() {
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) return earText("Ce navigateur ne permet pas l'écoute permanente.");
   const mine = ear = {};
   try {
+    api(`/api/keyword?${new URLSearchParams({ word: $("keyword").value })}`, undefined, "GET").catch(() => {});  // charge le modèle d'avance
     // Sans les traitements du navigateur : prévus pour les appels, ils effacent les voix éloignées.
     mine.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
     if (ear !== mine) return closeEar(mine);
@@ -1172,7 +1176,7 @@ async function startEar() {
     await mine.ctx.audioWorklet.addModule("/micro.js");
     if (ear !== mine) return closeEar(mine);
     mine.node = new AudioWorkletNode(mine.ctx, "micro");
-    mine.node.port.onmessage = ({ data }) => { if (ear !== mine) return; if (data.sound) heard(data.sound, data.seconds); else showLevel(data); };
+    mine.node.port.onmessage = ({ data }) => { if (ear !== mine) return; if (data.sound) heard(data); else showLevel(data); };
     mine.ctx.createMediaStreamSource(mine.stream).connect(mine.node).connect(mine.ctx.destination);
     mine.stream.getAudioTracks()[0].onended = () => { if (ear === mine) { stopEar(); earWait = setTimeout(startEar, 2000); } };
     mine.ctx.onstatechange = earReady;
@@ -1204,44 +1208,79 @@ function showLevel({ level, speech }) {
   $("ear-level").style.width = `${Math.min(100, level * 4)}%`;
   $("ear-level").classList.toggle("on", speech);
 }
-function chime() {
+function chime(...notes) {
   if (!ear?.ctx) return;
-  deafUntil = Date.now() + 350;
-  [660, 880].forEach((hz, i) => {
-    const note = ear.ctx.createOscillator(), volume = ear.ctx.createGain(), t = ear.ctx.currentTime + i * .1;
+  notes.forEach((hz, i) => {
+    const note = ear.ctx.createOscillator(), volume = ear.ctx.createGain(), t = ear.ctx.currentTime + i * .09;
     note.frequency.value = hz;
     volume.gain.setValueAtTime(.12, t);
-    volume.gain.exponentialRampToValueAtTime(.001, t + .14);
+    volume.gain.exponentialRampToValueAtTime(.001, t + .12);
     note.connect(volume).connect(ear.ctx.destination);
     note.start(t);
-    note.stop(t + .15);
+    note.stop(t + .13);
   });
 }
 function wakeUp(seconds) {
   awakeUntil = Date.now() + seconds * 1000;
+  stayAwake();
+  // Le bip attend un instant : si l'ordre suit tout de suite, il ne le couvre pas.
+  const before = turn;
+  setTimeout(() => { if (turn === before) chime(660, 880); }, 350);
+}
+function stayAwake() {
   lastActivity = Date.now();
   if ($("veille").open) $("veille").close();
-  chime();
 }
-async function heard(sound, seconds) {
-  if (speaking || recognition || Date.now() < deafUntil || sending >= 2) return;
-  const awake = Date.now() - seconds * 1000 < awakeUntil;
-  sending++;
-  try {
-    const r = await fetch(`/api/listen?${new URLSearchParams({ keyword: $("keyword").value, awake })}`, {
-      method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Domotique": "1" }, body: sound,
-    });
-    if (r.status === 401) return location.replace("/connexion");
-    if (!r.ok) { if (r.status !== 429) $("ear-heard").textContent = (await r.json().catch(() => ({}))).detail || "L'écoute ne répond pas."; return; }
-    const { wake, text } = await r.json();
-    $("ear-heard").textContent = wake ? `Mot-clé reconnu${text ? ` : « ${text} »` : "."}` : text && awake ? `Commande reconnue : « ${text} »` : "Voix captée, sans mot-clé.";
-    if (speaking || !wake && !(awake && text)) return;  // conversation ordinaire : ignorée
-    if (!text) { reply("Oui ? Je vous écoute."); return wakeUp(8); }
-    awakeUntil = 0;
-    lastActivity = Date.now();
-    if ($("veille").open) $("veille").close();
-    send(text, { spoken: true });
-  } catch { $("ear-heard").textContent = "L'application ne répond pas."; } finally { sending--; }
+function heard(chunk) {
+  if (speaking || recognition) { chunks = []; turn++; ear?.node?.port.postMessage("reset"); return; }
+  if (chunk.start) turn++;
+  chunks.push({ ...chunk, turn });
+  if (!sending) drain();
+}
+async function drain() {
+  sending = true;
+  let awake = false;
+  while (chunks.length) {
+    // Si le serveur a pris du retard, les morceaux d'une même phrase partent ensemble.
+    const now = chunks[0].turn, group = [];
+    while (chunks.length && chunks[0].turn === now) group.push(chunks.shift());
+    const { start } = group[0], { end } = group.at(-1);
+    if (start) awake = Date.now() - 1500 < awakeUntil;
+    try {
+      const r = await fetch(`/api/listen?${new URLSearchParams({ keyword: $("keyword").value, id: earId, start, end, awake })}`, {
+        method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Domotique": "1" }, body: new Blob(group.map((c) => c.sound)),
+      });
+      if (r.status === 401) return location.replace("/connexion");
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || "L'écoute ne répond pas.");
+      const { done, wake, text } = await r.json();
+      if (speaking || recognition) continue;
+      if (!done) {
+        if (wake && noticed !== now) { noticed = now; stayAwake(); $("mic").classList.add("hearing"); reply("Je vous écoute…"); }
+        continue;
+      }
+      if (!end) {  // la suite de cette phrase ne sert plus
+        chunks = chunks.filter((c) => c.turn !== now);
+        if (turn === now) { turn++; ear?.node?.port.postMessage("reset"); }
+      }
+      understood(wake, text);
+    } catch (e) {
+      $("ear-heard").textContent = e instanceof TypeError ? "L'application ne répond pas." : e.message;
+      chunks = chunks.filter((c) => c.turn !== now);
+      if (turn === now) ear?.node?.port.postMessage("reset");
+      $("mic").classList.remove("hearing");
+    }
+  }
+  sending = false;
+}
+function understood(wake, text) {
+  $("mic").classList.remove("hearing");
+  $("ear-heard").textContent = text ? `Compris : « ${text} »` : wake ? "Mot-clé reconnu, sans commande claire." : "Voix captée, sans mot-clé.";
+  if (!text) { if (wake) { reply("Oui ? Je vous écoute."); wakeUp(8); } return; }
+  awakeUntil = 0;
+  stayAwake();
+  chime(880);  // l'ordre est reconnu : on le signale avant que la box ait répondu
+  reply(`« ${text} »`);
+  send(text, { spoken: true });
 }
 $("keyword").value = localStorage.getItem("keyword") || "Ok Maison";
 $("keyword").addEventListener("change", async () => {

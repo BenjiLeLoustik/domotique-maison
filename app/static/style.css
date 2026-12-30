@@ -463,3 +463,5 @@ textarea { width: 100%; font: inherit; color: inherit; padding: 10px 12px; borde
 #login .segments button { flex: 1; width: auto; min-height: 44px; padding: 6px 8px; }
 #invite-box { display: flex; gap: 8px; margin-top: 12px; }
 #invite-box input { flex: 1; min-width: 0; }
+
+#mic.hearing { background: var(--accent); color: var(--on-accent); }
