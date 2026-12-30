@@ -101,7 +101,7 @@ Ensuite : Paramètres, Connexions, Google Drive, **Connecter**. Google prévient
 
 Sur le PC, Google refuse les adresses en `.wsl` : ouvrir http://localhost:8010 pour cette étape seulement.
 
-Une photo horizontale remplit l'écran, à une petite marge près. Les photos verticales sont réunies côte à côte, autant que la largeur le permet ; une verticale restée seule est recadrée en horizontal.
+Une photo horizontale remplit l'écran, à une petite marge près. Les photos verticales sont réunies côte à côte, autant que la largeur le permet ; une verticale restée seule est recadrée en horizontal. Pendant ce défilement, les photos sont assombries (40 % par défaut, réglable), le micro est coupé et l'application n'interroge le serveur qu'une fois par minute. Un navigateur ne peut pas baisser le rétroéclairage de la tablette.
 
 ## Mot-clé vocal
 

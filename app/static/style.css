@@ -321,6 +321,8 @@ a.tacho { background: var(--panel); }
 #veille > .dials { grid-area: 1 / 1; }
 #veille-tempo { position: absolute; bottom: 4vmin; left: 50%; margin: 0; transform: translateX(-50%); color: #ff8a80; font-size: 1.3rem; font-weight: 600; }
 #veille > .show { position: absolute; inset: 0; }
+/* Une page web ne peut pas régler l'écran lui-même : ce voile assombrit les photos selon le réglage. */
+#veille > .show::after { content: ""; position: absolute; inset: 0; z-index: 1; background: #000; opacity: var(--veil, .6); pointer-events: none; }
 /* Diaporama : même rendu en grand et dans l'aperçu, d'où les tailles relatives au cadre (cq). */
 .show { overflow: hidden; background: #000; container-type: size; }
 .slide { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }

@@ -71,10 +71,12 @@ function paint(id, data, build) {
 // ---------- Actualisation ----------
 let offline = false;
 let energyAt = 0;
+let refreshedAt = 0;
 async function refresh() {
+  refreshedAt = Date.now();
   try {
     const next = await api("/api/state");
-    if (Date.now() - energyAt > 10000) {
+    if (Date.now() - energyAt > 10000 && stage !== "photos") {
       energy = await api("/api/energy");
       energyAt = Date.now();
     }
@@ -87,6 +89,7 @@ async function refresh() {
 function render() {
   if (pressing) return;
   noteChanges();
+  if (stage === "photos") return;  // rien de tout cela n'est visible : la tablette se repose
   followShutters();
   renderTempoAlert();
   renderSleep();
@@ -1205,7 +1208,7 @@ async function startEar() {
   clearTimeout(earWait);
   $("ear-test").hidden = !$("ear").checked;
   if (!$("ear").checked) { $("mic").classList.remove("ear"); return earText(""); }
-  if (ear || recognition || document.hidden) return;
+  if (ear || recognition || document.hidden || stage === "photos") return;
   if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) return earText("Ce navigateur ne permet pas l'écoute permanente.");
   const mine = ear = {};
   try {
@@ -1439,12 +1442,14 @@ const DELAYS = { 1: "1 minute", 2: "2 minutes", 5: "5 minutes", 10: "10 minutes"
 const THEMES = { tableau: "Tableau", plein: "Plein écran", flou: "Fond flou" };
 const FRAMES = { chene: "Chêne", noyer: "Noyer", noir: "Noir", aucun: "Aucun" };
 const SPACES = { fin: "Fin", moyen: "Moyen", large: "Large" };  // zone blanche autour des photos et entre elles
+const LIGHTS = Object.fromEntries([10, 20, 30, 40, 50, 60, 70, 80, 90, 100].map((n) => [n, `${n} %`]));
 const EVERY = { 30: "30 s", 60: "1 min", 300: "5 min" };  // 30 s au moins, pour laisser le temps au préchargement
 const EFFECTS = { fondu: "Fondu", glisse: "Glissement", flou: "Flou" };
 const saver = () => ({
   dials: localStorage.getItem("sleep-dials") !== "no", photos: localStorage.getItem("sleep-photos") === "yes",
   after: Number(pick("sleep-after", DELAYS, "5")), next: Number(pick("photos-after", DELAYS, "5")),
   theme: pick("show-theme", THEMES, "tableau"), frame: pick("show-frame", FRAMES, "chene"), space: pick("show-space", SPACES, "moyen"),
+  light: Number(pick("show-light", LIGHTS, "40")),
   every: Number(pick("show-every", EVERY, "30")), effect: pick("show-effect", EFFECTS, "fondu"),
 });
 let sleptAt = 0;
@@ -1465,7 +1470,13 @@ function setStage(next) {
   $("veille-photos").hidden = stage !== "photos";
   $("veille-note").hidden = true;
   renderTempoAlert();
-  if (stage === "photos") show.start(); else show.stop();
+  if (stage === "photos") {  // micro coupé ; il revient au réveil
+    stopEar();
+    chunks = [];
+    $("mic").classList.remove("ear", "hearing");
+    $("veille-photos").style.setProperty("--veil", 1 - saver().light / 100);
+    show.start();
+  } else show.stop();
 }
 function renderSleep() {
   if (!$("veille").open) return;
@@ -1481,10 +1492,11 @@ function renderSleep() {
 $("veille").addEventListener("click", () => $("veille").close());
 $("veille").addEventListener("keydown", (e) => { e.preventDefault(); $("veille").close(); });
 $("veille").addEventListener("pointermove", (e) => { if (e.pointerType === "mouse" && Math.abs(e.movementX) + Math.abs(e.movementY) > 4) $("veille").close(); });
-$("veille").addEventListener("close", () => { sessionStorage.removeItem("veille"); stage = ""; show.stop(); show.empty(); lastActivity = Date.now(); render(); });
+$("veille").addEventListener("close", () => { sessionStorage.removeItem("veille"); stage = ""; show.stop(); show.empty(); lastActivity = Date.now(); render(); refresh(); startEar(); });
 $("sleep-now").addEventListener("click", () => sleep("dials"));
 $("photos-now").addEventListener("click", () => sleep("photos"));
 setInterval(() => {
+  if (stage) return;
   const s = saver();
   if ((s.dials || s.photos) && !document.hidden && !recognition && !pending && !document.querySelector("dialog[open]") && Date.now() - lastActivity >= s.after * 60000) sleep();
 }, 1000);
@@ -1624,6 +1636,7 @@ function options(select, choices, key, usual) {
 }
 options($("sleep-after"), DELAYS, "sleep-after", "5");
 options($("photos-after"), DELAYS, "photos-after", "5");
+options($("show-light"), LIGHTS, "show-light", "40");
 for (const id of ["sleep-dials", "sleep-photos"]) {
   $(id).checked = saver()[id.slice(6)];
   $(id).addEventListener("change", () => { localStorage.setItem(id, $(id).checked ? "yes" : "no"); render(); });
@@ -1834,5 +1847,6 @@ shellyReturn();
 navigate();
 refresh();
 startEar();
-setInterval(() => { if (!document.hidden) refresh(); }, 2000);
+// Toutes les 2 secondes ; une fois par minute pendant le défilement des photos, pour ménager la batterie.
+setInterval(() => { if (!document.hidden && (stage !== "photos" || Date.now() - refreshedAt >= 60000)) refresh(); }, 2000);
 document.addEventListener("visibilitychange", () => { if (document.hidden) return stopEar(); lastActivity = Date.now(); keepAwake(); startEar(); refresh(); });
