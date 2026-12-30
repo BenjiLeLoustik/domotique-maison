@@ -356,7 +356,7 @@ a.tacho { background: var(--panel); }
 @keyframes show-flou { from { opacity: 0; filter: blur(3cqmin); } }
 @keyframes show-brume { to { filter: blur(3cqmin); } }
 #setup { width: min(620px, calc(100vw - 24px)); }
-#setup-preview { position: relative; aspect-ratio: 16 / 10; max-height: 38dvh; margin-inline: auto; max-width: 100%; border-radius: 12px; margin-bottom: 8px; }
+#setup-preview { position: relative; background: none; border: 1px solid var(--line); aspect-ratio: 16 / 10; max-height: 34dvh; margin-inline: auto; max-width: 100%; border-radius: 12px; margin-bottom: 8px; }
 #setup .setting { min-height: 0; padding: 10px 0; }
 #setup .segments { flex: 0 1 auto; }
 #setup .row.end { margin-top: 14px; }
@@ -368,7 +368,7 @@ a.tacho { background: var(--panel); }
 @media (orientation: portrait) {
   .dials { grid-template-columns: minmax(0, 1fr); }
   .dials .dial { max-height: 33dvh; }
-  #veille .dial { max-height: 38dvh; }
+  #veille .dial { max-height: 34dvh; }
 }
 
 .fresh { margin: 8px auto 12px; font-size: .9rem; font-variant-numeric: tabular-nums; }

@@ -1437,7 +1437,7 @@ function noteChanges() {
 const pick = (key, choices, usual) => { const v = localStorage.getItem(key); return v in choices ? v : usual; };
 const DELAYS = { 1: "1 minute", 2: "2 minutes", 5: "5 minutes", 10: "10 minutes", 15: "15 minutes", 30: "30 minutes", 60: "1 heure" };
 const THEMES = { tableau: "Tableau", plein: "Plein écran", flou: "Fond flou" };
-const FRAMES = { chene: "Chêne", noyer: "Noyer", noir: "Noir", aucun: "Sans cadre" };
+const FRAMES = { chene: "Chêne", noyer: "Noyer", noir: "Noir", aucun: "Aucun" };
 const EVERY = { 30: "30 s", 60: "1 min", 300: "5 min" };  // 30 s au moins, pour laisser le temps au préchargement
 const EFFECTS = { fondu: "Fondu", glisse: "Glissement", flou: "Flou" };
 const saver = () => ({
@@ -1634,7 +1634,7 @@ function renderSleepSettings() {
   $("photos-now").disabled = !folder;
   $("photos-delay").hidden = !s.dials || !s.photos;
   $("sleep-after").disabled = !s.dials && !s.photos;
-  setText("photos-style", [THEMES[s.theme], s.theme === "tableau" && FRAMES[s.frame], EVERY[s.every], EFFECTS[s.effect]].filter(Boolean).join(" · "));
+  setText("photos-style", [THEMES[s.theme], s.theme === "tableau" && (s.frame === "aucun" ? "Sans cadre" : FRAMES[s.frame]), EVERY[s.every], EFFECTS[s.effect]].filter(Boolean).join(" · "));
 }
 const SETUP = { "show-theme": [THEMES, "theme"], "show-frame": [FRAMES, "frame"], "show-every": [EVERY, "every"], "show-effect": [EFFECTS, "effect"] };
 let previews = [];
