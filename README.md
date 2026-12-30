@@ -101,6 +101,8 @@ Ensuite : Paramètres, Connexions, Google Drive, **Connecter**. Google prévient
 
 Sur le PC, Google refuse les adresses en `.wsl` : ouvrir http://localhost:8010 pour cette étape seulement.
 
+Une photo horizontale remplit l'écran, à une petite marge près. Les photos verticales sont réunies côte à côte, autant que la largeur le permet ; une verticale restée seule est recadrée en horizontal.
+
 ## Mot-clé vocal
 
 Paramètres > Voix : activer l'écoute permanente et choisir le mot-clé (« Ok Maison » par défaut). Le réglage est propre à chaque écran.

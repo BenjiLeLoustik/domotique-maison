@@ -325,16 +325,26 @@ a.tacho { background: var(--panel); }
 .show { overflow: hidden; background: #000; container-type: size; }
 .slide { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; }
 .slide img { display: block; }
-.slide.full img { width: 100%; height: 100%; object-fit: cover; }
+.row-photos { position: relative; display: flex; gap: 2cqmin; width: 100%; height: 100%; }
+.row-photos img { flex: 1 1 0; min-width: 0; height: 100%; object-fit: cover; object-position: 50% 35%; }  /* rognée s'il le faut un peu au-dessus du milieu : les visages */
+.slide.full .row-photos { gap: .6cqmin; }
+/* Le tableau remplit l'écran à une petite marge près ; il reste horizontal si l'écran est tenu debout. */
+.frame, .slide.blurry .row-photos { width: calc(100cqw - 8cqmin); height: min(100cqh - 8cqmin, (100cqw - 8cqmin) * .7); }
 .slide.blurry .haze { position: absolute; inset: -12%; width: 124%; height: 124%; filter: blur(5cqmin) brightness(.6); }
-.slide.blurry img { position: relative; max-width: 100cqw; max-height: 100cqh; width: 100cqw; height: 100cqh; object-fit: contain; }
+.slide.blurry img { border-radius: 1.5cqmin; box-shadow: 0 1cqmin 4cqmin #0008; }
 .slide.wall { background: radial-gradient(circle at 35% 15%, #fff, #f1f0ed 60%, #dedcd7); }
-.frame { border: 2.6cqmin solid; border-color: #ffffff4d #00000026 #00000059 #ffffff1f; box-shadow: 0 .5cqmin 1cqmin #0004, 0 3.5cqmin 6cqmin #0006, inset 0 0 0 .15cqmin #0005; }
+.frame { border: 2.4cqmin solid; border-color: #ffffff4d #00000026 #00000059 #ffffff1f; box-shadow: 0 .5cqmin 1cqmin #0004, 0 1.4cqmin 3cqmin #0006, inset 0 0 0 .15cqmin #0005; }
 .frame.chene { background: repeating-linear-gradient(94deg, #0000 0 5px, #8a5a2426 5px 6px, #0000 6px 13px, #6e431a1f 13px 15px), linear-gradient(120deg, #d3a56a, #bd8846 45%, #cf9f62); }
 .frame.noyer { background: repeating-linear-gradient(94deg, #0000 0 4px, #1c0d0540 4px 5px, #0000 5px 12px, #2b150833 12px 14px), linear-gradient(120deg, #70462a, #54311b 50%, #6a4127); }
 .frame.noir { background: linear-gradient(120deg, #2b2b2b, #171717); }
-.mat { background: #fdfdfb; padding: 4.5cqmin; box-shadow: inset 0 .6cqmin 1.4cqmin #0005, inset 0 0 0 .1cqmin #0003; }
-.mat img { max-width: calc(94cqw - 20cqmin); max-height: calc(94cqh - 20cqmin); min-height: 30cqmin; box-shadow: 0 0 0 .15cqmin #0002; }
+.mat { width: 100%; height: 100%; background: #fdfdfb; padding: 2.4cqmin; box-shadow: inset 0 .6cqmin 1.4cqmin #0005, inset 0 0 0 .1cqmin #0003; }
+.mat img { box-shadow: 0 0 0 .15cqmin #0002, 0 0 .8cqmin #0003; }
+/* Sans cadre : chaque photo est une toile épaisse, éclairée d'en haut à gauche, qui se détache du mur blanc. */
+.slide.wall:has(.aucun) { background: radial-gradient(circle at 30% 10%, #fff 45%, #f3f3f2); }
+.frame.aucun { border: 0; background: none; box-shadow: none; width: calc(100cqw - 12cqmin); height: min(100cqh - 12cqmin, (100cqw - 12cqmin) * .7); }
+.aucun .mat { background: none; padding: 0; box-shadow: none; }
+.aucun .row-photos { gap: 4.5cqmin; }
+.aucun img { border-radius: .3cqmin; box-shadow: .25cqmin .25cqmin 0 #d9d9d7, .5cqmin .5cqmin 0 #c9c9c7, .75cqmin .75cqmin 0 #b9b9b7, 1cqmin 1cqmin 0 #a9a9a7, 1.6cqmin 1.8cqmin 1.4cqmin #0005, 2.4cqmin 3cqmin 4cqmin #0005; }
 .show .in { animation: 1.6s ease-in-out both show-fondu; }
 .show.glisse .in { animation-name: show-glisse; }
 .show.glisse .out { animation: 1.6s ease-in-out both show-sortie; }

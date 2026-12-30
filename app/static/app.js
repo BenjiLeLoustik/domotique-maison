@@ -1437,7 +1437,7 @@ function noteChanges() {
 const pick = (key, choices, usual) => { const v = localStorage.getItem(key); return v in choices ? v : usual; };
 const DELAYS = { 1: "1 minute", 2: "2 minutes", 5: "5 minutes", 10: "10 minutes", 15: "15 minutes", 30: "30 minutes", 60: "1 heure" };
 const THEMES = { tableau: "Tableau", plein: "Plein écran", flou: "Fond flou" };
-const FRAMES = { chene: "Chêne", noyer: "Noyer", noir: "Noir" };
+const FRAMES = { chene: "Chêne", noyer: "Noyer", noir: "Noir", aucun: "Sans cadre" };
 const EVERY = { 30: "30 s", 60: "1 min", 300: "5 min" };  // 30 s au moins, pour laisser le temps au préchargement
 const EFFECTS = { fondu: "Fondu", glisse: "Glissement", flou: "Flou" };
 const saver = () => ({
@@ -1492,8 +1492,18 @@ setInterval(() => {
 // Les photos passent par lots de dix : pendant qu'un lot défile, le suivant se charge en mémoire et l'ancien
 // est oublié. Rien n'est écrit sur la tablette.
 const BATCH = 10;
+const ratioOf = (img) => img.ratio || img.naturalWidth / img.naturalHeight || 1.5;
+const upright = (img) => ratioOf(img) < 1;
+// Combien de photos verticales tiennent côte à côte : on accepte d'en rogner un peu les bords, pas plus.
+function roomFor(imgs, theme) {
+  const edge = theme === "plein" ? 0 : Math.min(innerWidth, innerHeight) * .08, width = innerWidth - edge;
+  const height = theme === "plein" ? innerHeight : Math.min(innerHeight - edge, width * .7);
+  let total = 0, count = 0;
+  for (const img of imgs) { total += ratioOf(img); if (count && total > width / height * 1.2) break; count++; }
+  return count;
+}
 const show = (() => {
-  let known = [], readAt = 0, order = [], at = -1, timer = 0, problem = "", preparing = null, run = 0;
+  let known = [], readAt = 0, order = [], at = -1, timer = 0, problem = "", preparing = null, run = 0, waited = 0;
   const loaded = new Map();  // rang -> image prête, ou null si elle est illisible
   const asked = new Set();
   const size = () => Math.min(2560, Math.max(800, Math.ceil(Math.max(innerWidth, innerHeight) * Math.min(devicePixelRatio || 1, 2) / 320) * 320));
@@ -1542,19 +1552,33 @@ const show = (() => {
     if (next < 0) {
       // Pas encore prête : l'image actuelle reste en place. Un lot entièrement en échec est redemandé.
       const batch = Math.floor(Math.max(0, at + 1) / BATCH), ranks = Array.from({ length: BATCH }, (_, i) => batch * BATCH + i);
-      if (ranks.every((r) => loaded.has(r))) { at = batch * BATCH + BATCH - 1; if (!problem) problem = "Les photos ne se chargent pas."; }
+      if (ranks.every((r) => r <= at || loaded.has(r))) { at = batch * BATCH + BATCH - 1; if (!problem) problem = "Les photos ne se chargent pas."; }
       loadBatch(Math.floor((at + 1) / BATCH));
       if (!$("veille-photos").firstChild) { $("veille-note").textContent = problem || "Chargement des photos…"; $("veille-note").hidden = false; }
       timer = setTimeout(step, problem ? 15000 : 1000);
       return;
     }
-    const img = loaded.get(next);
-    try { await img.decode(); } catch { /* affichée quand même */ }
+    // Une photo verticale emmène avec elle les prochaines verticales déjà chargées.
+    let ranks = [next];
+    if (upright(loaded.get(next))) {
+      const seen = new Set([order[next]]);
+      for (let i = next + 1; i < next + BATCH * 2; i++)
+        if (loaded.get(i) && upright(loaded.get(i)) && !seen.has(order[i])) { seen.add(order[i]); ranks.push(i); }
+      const wanted = roomFor(ranks.map((r) => loaded.get(r)), s.theme), last = Math.floor(next / BATCH) * BATCH + BATCH;
+      let loading = false;
+      for (let i = next; i < last; i++) loading ||= !loaded.has(i);
+      if (wanted === ranks.length && loading && ++waited < 10) { timer = setTimeout(step, 1000); return; }  // d'autres arrivent
+      ranks = ranks.slice(0, wanted);
+    }
+    waited = 0;
+    const imgs = ranks.map((r) => loaded.get(r));
+    await Promise.all(imgs.map((img) => img.decode().catch(() => {})));  // affichées quand même
     if (mine !== run || stage !== "photos") return;
     at = next;
+    for (const r of ranks.slice(1)) loaded.set(r, null);  // déjà montrées
     problem = "";
     $("veille-note").hidden = true;
-    present($("veille-photos"), img, s);
+    present($("veille-photos"), imgs, s);
     const batch = Math.floor(at / BATCH);
     loadBatch(batch).then(() => loadBatch(batch + 1));
     for (const rank of loaded.keys()) if (rank < at - 1) loaded.delete(rank);
@@ -1570,16 +1594,18 @@ const show = (() => {
     sample: () => known,
   };
 })();
-// Pose une image selon le thème et fait sortir la précédente avec l'effet choisi.
-function present(box, img, s) {
-  const old = [...box.children], src = img.currentSrc || img.src;
+// Pose une page (une photo, ou plusieurs verticales) selon le thème et fait sortir la précédente avec l'effet choisi.
+function present(box, imgs, s) {
+  const old = [...box.children], img = imgs[0], src = img.currentSrc || img.src;
+  const row = el("div", { class: "row-photos" }, ...imgs);
+  for (const i of imgs) i.style.flexGrow = ratioOf(i) * 100;  // sous 1, la ligne ne serait pas remplie
   let slide;
-  if (s.theme === "tableau") slide = el("div", { class: "slide wall" }, el("div", { class: `frame ${s.frame}` }, el("div", { class: "mat" }, img)));
+  if (s.theme === "tableau") slide = el("div", { class: "slide wall" }, el("div", { class: `frame ${s.frame}` }, el("div", { class: "mat" }, row)));
   else if (s.theme === "flou") {
     const back = el("canvas", { class: "haze", width: 48, height: 30 });
     try { back.getContext("2d").drawImage(img, 0, 0, 48, 30); } catch { /* fond uni */ }
-    slide = el("div", { class: "slide blurry" }, back, img);
-  } else slide = el("div", { class: "slide full" }, img);
+    slide = el("div", { class: "slide blurry" }, back, row);
+  } else slide = el("div", { class: "slide full" }, row);
   slide.dataset.src = src;
   box.className = `show ${s.effect}`;
   if (old.length) slide.classList.add("in");
@@ -1620,7 +1646,7 @@ function drawSetup() {
     }, text)));
   $("show-frame-line").hidden = s.theme !== "tableau";
   const next = previews.length ? previews.push(previews.shift()) && previews.at(-1) : null;
-  if (next) present($("setup-preview"), next.cloneNode(), s);
+  if (next) present($("setup-preview"), next.map((i) => Object.assign(i.cloneNode(), { ratio: ratioOf(i) })), s);
 }
 // Aperçu : deux photos du dossier, ou deux paysages dessinés s'il n'y en a pas.
 function landscape(sky, hill, sun) {
@@ -1635,16 +1661,18 @@ function landscape(sky, hill, sun) {
   return img;
 }
 $("photos-setup").addEventListener("click", async () => {
-  previews = [landscape(["#8fc3ea", "#f7e3c4"], ["#5f8f6b", "#3f6f57"], 350), landscape(["#3d3f74", "#ee9a6b"], ["#5a4a6e", "#352f4d"], 130)];
+  previews = [[landscape(["#8fc3ea", "#f7e3c4"], ["#5f8f6b", "#3f6f57"], 350)], [landscape(["#3d3f74", "#ee9a6b"], ["#5a4a6e", "#352f4d"], 130)]];
   $("setup-preview").replaceChildren();
   $("setup").showModal();
   drawSetup();
   if (!google.folder) return;
   try {
     const { photos } = await api("/api/photos", undefined, "GET");
-    const some = photos.slice(0, 2).map((id) => { const i = new Image(); i.alt = ""; i.src = `/api/photos/${encodeURIComponent(id)}?size=800`; return i; });
-    await Promise.all(some.map((i) => i.decode()));
-    if (some.length) { previews = some.length > 1 ? some : [some[0], some[0].cloneNode()]; drawSetup(); }
+    const some = photos.slice(0, 6).map((id) => { const i = new Image(); i.alt = ""; i.src = `/api/photos/${encodeURIComponent(id)}?size=800`; return i; });
+    const read = await Promise.all(some.map((i) => i.decode().then(() => i, () => null)));
+    const good = read.filter(Boolean), tall = good.filter(upright), pages = good.filter((i) => !upright(i)).map((i) => [i]);
+    if (tall.length) pages.splice(1, 0, tall.slice(0, roomFor(tall, saver().theme)));
+    if (pages.length) { previews = pages; drawSetup(); }
   } catch { /* les paysages dessinés suffisent */ }
 });
 $("setup-close").addEventListener("click", () => $("setup").close());
