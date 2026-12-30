@@ -1438,12 +1438,13 @@ const pick = (key, choices, usual) => { const v = localStorage.getItem(key); ret
 const DELAYS = { 1: "1 minute", 2: "2 minutes", 5: "5 minutes", 10: "10 minutes", 15: "15 minutes", 30: "30 minutes", 60: "1 heure" };
 const THEMES = { tableau: "Tableau", plein: "Plein écran", flou: "Fond flou" };
 const FRAMES = { chene: "Chêne", noyer: "Noyer", noir: "Noir", aucun: "Aucun" };
+const SPACES = { fin: "Fin", moyen: "Moyen", large: "Large" };  // zone blanche autour des photos et entre elles
 const EVERY = { 30: "30 s", 60: "1 min", 300: "5 min" };  // 30 s au moins, pour laisser le temps au préchargement
 const EFFECTS = { fondu: "Fondu", glisse: "Glissement", flou: "Flou" };
 const saver = () => ({
   dials: localStorage.getItem("sleep-dials") !== "no", photos: localStorage.getItem("sleep-photos") === "yes",
   after: Number(pick("sleep-after", DELAYS, "5")), next: Number(pick("photos-after", DELAYS, "5")),
-  theme: pick("show-theme", THEMES, "tableau"), frame: pick("show-frame", FRAMES, "chene"),
+  theme: pick("show-theme", THEMES, "tableau"), frame: pick("show-frame", FRAMES, "chene"), space: pick("show-space", SPACES, "moyen"),
   every: Number(pick("show-every", EVERY, "30")), effect: pick("show-effect", EFFECTS, "fondu"),
 });
 let sleptAt = 0;
@@ -1495,8 +1496,8 @@ const BATCH = 10;
 const ratioOf = (img) => img.ratio || img.naturalWidth / img.naturalHeight || 1.5;
 const upright = (img) => ratioOf(img) < 1;
 // Combien de photos verticales tiennent côte à côte : on accepte d'en rogner un peu les bords, pas plus.
-function roomFor(imgs, theme) {
-  const edge = theme === "plein" ? 0 : Math.min(innerWidth, innerHeight) * .08, width = innerWidth - edge;
+function roomFor(imgs, { theme, space }) {
+  const edge = theme === "plein" ? 0 : Math.min(innerWidth, innerHeight) * { fin: .03, moyen: .08, large: .18 }[space], width = innerWidth - edge;
   const height = theme === "plein" ? innerHeight : Math.min(innerHeight - edge, width * .7);
   let total = 0, count = 0;
   for (const img of imgs) { total += ratioOf(img); if (count && total > width / height * 1.2) break; count++; }
@@ -1564,7 +1565,7 @@ const show = (() => {
       const seen = new Set([order[next]]);
       for (let i = next + 1; i < next + BATCH * 2; i++)
         if (loaded.get(i) && upright(loaded.get(i)) && !seen.has(order[i])) { seen.add(order[i]); ranks.push(i); }
-      const wanted = roomFor(ranks.map((r) => loaded.get(r)), s.theme), last = Math.floor(next / BATCH) * BATCH + BATCH;
+      const wanted = roomFor(ranks.map((r) => loaded.get(r)), s), last = Math.floor(next / BATCH) * BATCH + BATCH;
       let loading = false;
       for (let i = next; i < last; i++) loading ||= !loaded.has(i);
       if (wanted === ranks.length && loading && ++waited < 10) { timer = setTimeout(step, 1000); return; }  // d'autres arrivent
@@ -1607,6 +1608,7 @@ function present(box, imgs, s) {
     slide = el("div", { class: "slide blurry" }, back, row);
   } else slide = el("div", { class: "slide full" }, row);
   slide.dataset.src = src;
+  slide.classList.add(`space-${s.space}`);
   box.className = `show ${s.effect}`;
   if (old.length) slide.classList.add("in");
   box.append(slide);
@@ -1636,7 +1638,7 @@ function renderSleepSettings() {
   $("sleep-after").disabled = !s.dials && !s.photos;
   setText("photos-style", [THEMES[s.theme], s.theme === "tableau" && (s.frame === "aucun" ? "Sans cadre" : FRAMES[s.frame]), EVERY[s.every], EFFECTS[s.effect]].filter(Boolean).join(" · "));
 }
-const SETUP = { "show-theme": [THEMES, "theme"], "show-frame": [FRAMES, "frame"], "show-every": [EVERY, "every"], "show-effect": [EFFECTS, "effect"] };
+const SETUP = { "show-theme": [THEMES, "theme"], "show-frame": [FRAMES, "frame"], "show-space": [SPACES, "space"], "show-every": [EVERY, "every"], "show-effect": [EFFECTS, "effect"] };
 let previews = [];
 function drawSetup() {
   const s = saver();
@@ -1645,6 +1647,7 @@ function drawSetup() {
       type: "button", "aria-pressed": String(String(s[name]) === v), onclick: () => { localStorage.setItem(id, v); drawSetup(); render(); },
     }, text)));
   $("show-frame-line").hidden = s.theme !== "tableau";
+  $("show-space-line").hidden = s.theme === "plein";
   const next = previews.length ? previews.push(previews.shift()) && previews.at(-1) : null;
   if (next) present($("setup-preview"), next.map((i) => Object.assign(i.cloneNode(), { ratio: ratioOf(i) })), s);
 }
@@ -1671,7 +1674,7 @@ $("photos-setup").addEventListener("click", async () => {
     const some = photos.slice(0, 6).map((id) => { const i = new Image(); i.alt = ""; i.src = `/api/photos/${encodeURIComponent(id)}?size=800`; return i; });
     const read = await Promise.all(some.map((i) => i.decode().then(() => i, () => null)));
     const good = read.filter(Boolean), tall = good.filter(upright), pages = good.filter((i) => !upright(i)).map((i) => [i]);
-    if (tall.length) pages.splice(1, 0, tall.slice(0, roomFor(tall, saver().theme)));
+    if (tall.length) pages.splice(1, 0, tall.slice(0, roomFor(tall, saver())));
     if (pages.length) { previews = pages; drawSetup(); }
   } catch { /* les paysages dessinés suffisent */ }
 });
