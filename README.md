@@ -33,7 +33,7 @@ Ne partagez pas ce fichier.
 
 Les portails, garages et serrures demandent toujours une confirmation et ne sont jamais inclus dans « ouvre tout ».
 
-La transcription est faite par le navigateur : Chrome et Edge envoient en général le son à Google ou Microsoft.
+Écoute permanente : le son est analysé par ce serveur (modèle Vosk français, `app/ear.py`) et n'est ni enregistré ni transmis. Sinon, le bouton micro utilise le navigateur : Chrome et Edge envoient en général le son à Google ou Microsoft.
 L'interprétation de la phrase est faite ici.
 
 ## Connexion et données
@@ -81,7 +81,7 @@ Après 5 minutes sans toucher l'écran, sans commande vocale et sans appareil Ta
 ## Mot-clé vocal
 
 Paramètres > Voix : activer l'écoute permanente et choisir le mot-clé (« Ok Maison » par défaut). Le réglage est propre à chaque écran.
-La reconnaissance est celle du navigateur : le son du micro est transmis en continu à son service (Google pour Chrome) tant que l'écoute est active et la page visible.
+Le navigateur ne transmet au serveur que les moments où quelqu'un parle (`app/static/micro.js`). Le serveur retire le bruit de fond, guette le mot-clé, puis transcrit l'ordre avec les noms des appareils de la maison.
 
 ## Programmes
 

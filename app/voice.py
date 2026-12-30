@@ -105,6 +105,9 @@ def repair(text: str) -> str:
     phrase = norm(text)
     for pattern, right in HOMOPHONES:
         phrase = pattern.sub(right, phrase)
+    # « [mets] les volets de la cuisine à 50 % » : le premier mot est souvent perdu.
+    if re.search(r"%|pour ?cent", text) and not any(w in VERB for w in phrase.split()):
+        phrase = f"mets {phrase}"
     return re.sub(r"\bdehors\b", "exterieur", phrase) if "temperature" in phrase else phrase
 
 
@@ -169,10 +172,10 @@ def split(phrase: str) -> list[str]:
 
 def find_scene(phrase: str, scenes: list[dict]) -> dict | None:
     """« nuit », « mode nuit », « lance le scénario nuit »."""
-    asked = bool(re.search(r"\b(scenarios?|mode|lance|lancer|execute)\b", phrase))
-    said = re.sub(r"\b(scenarios?|mode|lance|lancer|execute|active|mets|passe|ok|en|le|la|l|s il (te|vous) plait)\b",
+    asked = bool(re.search(r"\b(scenarios?|programmes?|mode|lance|lancer|execute)\b", phrase))
+    said = re.sub(r"\b(scenarios?|programmes?|mode|lance|lancer|execute|active|mets|passe|ok|en|le|la|l|s il (te|vous) plait)\b",
                   " ", phrase)
-    names = {" ".join(re.sub(r"\b(le|la|l|en|mode|scenario)\b", " ", norm(s["name"])).split()): s for s in scenes}
+    names = {" ".join(re.sub(r"\b(le|la|l|en|mode|scenario|programme)\b", " ", norm(s["name"])).split()): s for s in scenes}
     said = " ".join(said.split())
     if said and said in names:
         return names[said]

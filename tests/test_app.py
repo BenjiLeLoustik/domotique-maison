@@ -1,3 +1,6 @@
+import wave
+from pathlib import Path
+import numpy as np
 import time
 import asyncio
 import base64
@@ -13,6 +16,7 @@ from pyoverkiz.converter import converter
 from pyoverkiz.models import Setup
 
 from app import main, voice
+from app import ear
 from app.auth import Auth, mark, matches, secret
 from app.db import Db
 from app.energy import Energy
@@ -391,6 +395,45 @@ def test_homes_are_isolated(tmp_path, monkeypatch):
         assert a.post("/api/leave", json={"current": PW}).status_code == 200 and a.get("/api/state").status_code == 401
         assert home not in main.houses
         assert not [n for (n,) in main.auth.db.sql.execute("SELECT name FROM docs") if home in n]
+
+
+def test_listening_from_afar():
+    """Voix de synthèse disant « ok maison ferme le volet du salon », affaiblie, avec écho et souffle."""
+    with wave.open(str(Path(__file__).parent / "ok_maison.wav")) as f:
+        voice_ = np.frombuffer(f.readframes(f.getnframes()), "<i2").astype(float)
+    rng, n = np.random.default_rng(1), 7200
+    tail = rng.normal(0, 1, n) * np.exp(-6.9 * np.arange(n) / n)
+    tail[:60] = 0
+    tail *= np.sqrt(.3 / (tail ** 2).sum())
+    tail[0] = 1
+    far = np.convolve(voice_, tail)[:len(voice_)] * .05
+    far += rng.normal(0, 1, len(far)) * np.sqrt((far ** 2).mean()) * .06
+    house = (("cover", "VR Salon", ""), ("light", "Lumière Repas", ""))
+    good = lambda t: "ferme" in t
+    pcm = lambda x: x.astype("<i2").tobytes()
+    assert ear.listen(pcm(far), "Ok Maison", house, False, good) == {"wake": True, "text": "ferme le volet du salon"}
+    assert not ear.listen(pcm(far), "Bonjour Paris", house, False, good)["wake"]
+    # Après « Ok maison » seul, le mot-clé n'est plus exigé, mais une conversation ne doit pas devenir un ordre.
+    order = pcm(voice_[int(1.45 * 16000):])
+    assert "ferme" in ear.listen(order, "Bonjour Paris", house, True, good)["text"]
+    said = lambda t: [{"word": w, "conf": 1.0} for w in t.split()]
+    assert ear.certain(said("oui je confirme"), said("oui je confirme"))
+    assert not ear.certain(said("la descends les stop le salon"), said("la raison est simple c'est bon"))
+    assert not ear.certain([], [])
+    for silence in (b"", bytes(100), bytes(32000), pcm(rng.normal(0, 300, 48000))):
+        assert not ear.listen(silence, "Ok Maison", house, False, good)["wake"]
+    assert ear.unknown("Ok Maison") == [] and ear.unknown("Ok Zblurg") == ["zblurg"]
+
+
+def test_listen_route(tmp_path, monkeypatch):
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    with TestClient(main.app, base_url="https://testserver") as c:
+        c.headers["X-Domotique"] = "1"
+        assert c.post("/api/listen?keyword=ok+maison", content=b"").status_code == 401
+        assert sign_up(c).status_code == 201
+        assert c.post("/api/listen?keyword=ok+maison", content=bytes(32000)).json() == {"wake": False, "text": ""}
+        assert c.post("/api/listen?keyword=ok+maison", content=bytes(ear.LONGEST + 1)).status_code == 413
+        assert c.get("/api/keyword?word=ok+maison").json() == {"unknown": []}
 
 
 def test_encrypted_database(tmp_path, monkeypatch):

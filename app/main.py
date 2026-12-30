@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints, model_validator
 
-from . import voice
+from . import ear, voice
 from .auth import COOKIE, LIFE, Auth, matches, secret, suggestion
 from .db import Db
 from .energy import Energy
@@ -34,6 +34,7 @@ VERSION = hashlib.sha256(b"".join(f.read_bytes() for f in sorted(STATIC.iterdir(
 # pourrait sinon faire interroger le réseau interne du serveur.
 LOCAL = os.environ.get("LOCAL_DEVICES") == "1"
 MAX_HOMES, MAX_MEMBERS, MAX_ACCOUNTS, MAX_PROGRAMS = 100, 20, 10, 50
+hearing = asyncio.Semaphore(2)
 hashing = asyncio.Semaphore(2)  # chaque calcul occupe 32 Mo
 
 
@@ -43,6 +44,7 @@ class House:
     def __init__(self, db: Db, home: str):
         self.hub = Hub(Store(db, home), Energy(db, home))
         self.weather = Weather(self.hub.store)
+        self.listening = 0
         self.hub.start()
         self.reader = asyncio.create_task(self.weather.run())
 
@@ -592,6 +594,35 @@ def outside(house: House) -> list[dict]:
         return []
     return [{"id": "meteo", "name": "Extérieur", "room": "", "kind": "sensor", "caps": [], "available": True,
              "state": {"temperature": report["temperature"]}}]
+
+
+Keyword = Annotated[str, Query(min_length=1, max_length=30)]
+
+
+@app.get("/api/keyword")
+async def check_keyword(word: Keyword, _: User):
+    return {"unknown": await asyncio.to_thread(ear.unknown, word)}
+
+
+@app.post("/api/listen")
+async def listen(request: Request, house: Mine, keyword: Keyword, awake: bool = False):
+    """Quelques secondes de son (16 kHz, 16 bits, mono). Rien n'est enregistré ni commandé ici : la réponse est un texte."""
+    if house.listening >= 3:
+        raise HTTPException(429, "Trop de sons à la fois.")
+    house.listening += 1
+    try:
+        sound = bytearray()
+        async for part in request.stream():
+            sound += part
+            if len(sound) > ear.LONGEST:
+                raise HTTPException(413, "Son trop long.")
+        devices, scenes = house.hub.devices() + outside(house), house.hub.scenes()
+        known = (*((d["kind"], d["name"], d["room"] or "") for d in devices), *(("scene", s["name"], "") for s in scenes))
+        async with hearing:
+            return await asyncio.to_thread(ear.listen, bytes(sound), keyword, known, awake,
+                                           lambda text: voice.hear([text], "", devices, scenes).ok)
+    finally:
+        house.listening -= 1
 
 
 @app.post("/api/voice")

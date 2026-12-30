@@ -170,11 +170,7 @@ function row(d) {
     picture(d),
     el("div", {}, el("h3", {}, d.name), el("div", { class: "soft" }, describe(d))),
     canToggle ? toggle(d) : el("span"),
-    (level || d.kind === "cover") && el("div", { class: "wide control" }, d.kind === "cover" && pad(d, ["open", "stop", "close", "my"]), level && el("input", {
-      type: "range", min: 0, max: 100, step: 5, value: d.state[level] ?? 50, disabled: !d.available,
-      "data-key": `${d.id}/range`, "aria-label": `${level === "position" ? "Ouverture" : "Luminosité"} ${d.name}`,
-      onchange: (e) => act(d, level, Number(e.target.value)),
-    })),
+    (level || d.kind === "cover") && el("div", { class: "wide control" }, d.kind === "cover" && pad(d, ["open", "stop", "close", "my"]), level && slider(d, level)),
     d.kind !== "cover" && !canToggle && d.caps.length ? words(d, ["open", "stop", "close", "cycle", "on", "off", "lock", "unlock"]) : null);
 }
 
@@ -194,26 +190,24 @@ function renderHome() {
   const others = devices.filter((d) => !covers.includes(d) && !lights.includes(d));
   const ready = covers.filter((d) => d.available), lit = lights.filter((d) => d.state.on && d.available);
   paint("quick", [state.scenes, devices.length > 0], () => (devices.length ? [
-    el("div", { class: "section-head" }, el("h2", {}, "Programmes"), el("a", { href: "#programmes", class: "plain" }, state.programs?.length ? "Gérer" : "Créer")),
-    state.scenes.length > 0 && el("div", { class: "scenes" }, ...state.scenes.map((s) => el("button", {
+    el("div", { class: "scenes" }, ...state.scenes.map((s) => el("button", {
       type: "button", "data-key": s.id, "aria-label": `Lancer ${s.name}`, onclick: () => launch(s),
-    }, icon(sceneIcon(s.name)), el("span", {}, s.name)))),
+    }, icon(sceneIcon(s.name)), el("span", {}, s.name))),
+    el("a", { href: "#programmes", class: "plain" }, state.scenes.length ? "Programmes" : "Créer un programme")),
   ] : []));
   renderClimate();
   paint("rooms", [state.version, covers, lights, others, state.accounts.map((a) => a.status), offline], () => {
     if (!state.version) return [];
     if (!state.accounts.length) return [welcome()];
     if (!devices.length) return [el("p", {}, state.accounts.some((a) => a.status === "connecting") ? "Connexion en cours." : "Aucun appareil à afficher. Vérifiez vos comptes dans Paramètres.")];
-    return [
-      covers.length && sectionHead("Volets",
-        ready.length && el("button", { type: "button", "data-key": "all/open", onclick: () => act(ready, "open") }, "Tout ouvrir"),
-        ready.length && el("button", { type: "button", "data-key": "all/close", onclick: () => act(ready, "close") }, "Tout fermer")),
-      covers.length && el("div", { class: "tiles" }, ...covers.map(coverTile)),
-      lights.length && sectionHead("Lumières",
-        el("button", { type: "button", "data-key": "all/off", disabled: !lit.length, onclick: () => act(lit, "off") }, "Tout éteindre")),
-      lights.length && el("div", { class: "tiles" }, ...lights.map(lightTile)),
-      others.length && sectionHead("Autres appareils"), others.length && el("div", { class: "tiles" }, ...others.map((d) => el("div", { class: "panel" }, row(d)))),
-    ];
+    return [el("div", { class: "house" },
+      covers.length > 0 && el("section", { class: "panel" }, sectionHead("Volets",
+        ready.length > 0 && el("button", { type: "button", "data-key": "all/open", onclick: () => act(ready, "open") }, "Tout ouvrir"),
+        ready.length > 0 && el("button", { type: "button", "data-key": "all/close", onclick: () => act(ready, "close") }, "Tout fermer")), ...covers.map(coverItem)),
+      lights.length + others.length > 0 && el("div", { class: "stack" },
+        lights.length > 0 && el("section", { class: "panel" }, sectionHead("Lumières",
+          el("button", { type: "button", "data-key": "all/off", disabled: !lit.length, onclick: () => act(lit, "off") }, "Tout éteindre")), ...lights.map(lightItem)),
+        others.length > 0 && el("section", { class: "panel" }, sectionHead("Autres"), ...others.map(row))))];
   });
 }
 // Une sonde dont le nom évoque le dehors compte comme extérieure ; sinon, la météo de la commune.
@@ -233,27 +227,30 @@ function renderClimate() {
     : state.accounts.length ? [el("a", { href: "#meteo" }, "Afficher la météo")] : []));
 }
 const place = (d) => [d.room, describe(d)].filter(Boolean).join(" · ");
+function ranged(node) {
+  const fill = () => node.style.setProperty("--at", `${node.value}%`);
+  node.addEventListener("input", fill);
+  fill();
+  return node;
+}
 function slider(d, level) {
-  return el("input", {
+  return ranged(el("input", {
     type: "range", min: 0, max: 100, step: 5, value: d.state[level] ?? 50, disabled: !d.available,
     "data-key": `${d.id}/range`, "aria-label": `${level === "position" ? "Ouverture" : "Luminosité"} ${d.name}`,
     onchange: (e) => act(d, level, Number(e.target.value)),
-  });
+  }));
 }
-function coverTile(d) {
-  return el("div", { class: d.available ? "panel tile" : "panel tile off" },
-    el("div", { class: "head" }, el("div", {}, el("h3", {}, d.name), el("p", { class: "soft" }, place(d))), picture(d)),
-    d.caps.includes("position") && slider(d, "position"),
+function coverItem(d) {
+  return el("div", { class: d.available ? "item cover" : "item cover off" },
+    el("div", {}, el("h3", {}, d.name), el("div", { class: "soft" }, place(d))),
+    d.caps.includes("position") ? slider(d, "position") : el("span"),
     pad(d, ["open", "stop", "close", "my"]));
 }
-function lightTile(d) {
+function lightItem(d) {
   const on = d.pending ? d.pending === "on" : d.state.on;
-  return el("div", { class: `panel tile${d.available ? "" : " off"}${on ? " on" : ""}` },
-    el("button", {
-      type: "button", class: "lamp", "aria-pressed": String(on), "aria-label": d.name, disabled: !d.available || Boolean(d.pending),
-      "data-key": `${d.id}/toggle`, onclick: () => act(d, on ? "off" : "on"),
-    }, picture(d), el("span", {}, el("strong", {}, d.name), el("span", { class: "soft" }, place(d)))),
-    d.caps.includes("brightness") && slider(d, "brightness"));
+  return el("div", { class: `item light${d.available ? "" : " off"}` },
+    el("label", { class: "lamp" }, picture({ ...d, state: { ...d.state, on } }), el("span", {}, el("strong", {}, d.name), el("span", { class: "soft" }, place(d))), toggle(d)),
+    on && d.caps.includes("brightness") && slider(d, "brightness"));
 }
 function welcome() {
   return el("div", { class: "panel" },
@@ -1089,8 +1086,8 @@ function speak(text, then) {
   if (!$("speak").checked || !window.speechSynthesis) return then?.();
   speechSynthesis.cancel();
   const turn = ++speaking;
-  stopEar();  // sinon l'application s'écouterait parler
-  const done = () => { if (speaking !== turn) return; speaking = 0; clearTimeout(guard); then?.(); startEar(); };
+  // Pendant ce temps, l'écoute ignore le micro : l'application s'écouterait parler.
+  const done = () => { if (speaking !== turn) return; speaking = 0; clearTimeout(guard); ear?.node?.port.postMessage("reset"); then?.(); };
   const guard = setTimeout(done, 20000);
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "fr-FR";
@@ -1098,102 +1095,124 @@ function speak(text, then) {
   speechSynthesis.speak(u);
 }
 
-// ---------- Mot-clé ----------
-// Une écoute continue attend le mot-clé ; ce qui le suit est la commande.
+// ---------- Écoute permanente ----------
+// Le micro est découpé ici (micro.js) ; le serveur nettoie le son et y cherche le mot-clé (ear.py).
 let ear = null;
 let earWait = 0;
-let earDelay = 400;
 let awakeUntil = 0;
-const plain = (t) => t.toLowerCase().normalize("NFD").replace(/[^a-z0-9]/g, "").replace(/^(okay|okey|oke|hockey|oque)$/, "ok");
-function distance(a, b) {
-  let line = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    const next = [i];
-    for (let j = 1; j <= b.length; j++) next[j] = Math.min(next[j - 1] + 1, line[j] + 1, line[j - 1] + (a[i - 1] !== b[j - 1]));
-    line = next;
-  }
-  return line[b.length];
-}
-// Renvoie ce qui suit le mot-clé, ou null s'il n'a pas été dit. Une petite erreur de transcription est admise.
-function afterKeyword(text, keyword) {
-  const wanted = keyword.split(/\s+/).map(plain).join(""), size = keyword.trim().split(/\s+/).length;
-  const spoken = text.trim().split(/\s+/), clean = spoken.map(plain);
-  let best = null;
-  for (let i = 0; i < clean.length; i++) for (let n = Math.max(1, size - 1); n <= size + 1 && i + n <= clean.length; n++) {
-    const gap = distance(clean.slice(i, i + n).join(""), wanted);
-    if (gap <= Math.floor(wanted.length / 6) && (!best || gap < best.gap)) best = { gap, end: i + n };
-  }
-  return best && spoken.slice(best.end).join(" ").replace(/^[\s,.;:!?]+/, "");
-}
+let deafUntil = 0;
+let sending = 0;
 function earText(text) { $("ear-state").textContent = text; }
-function startEar() {
+function earReady() {
+  if (!ear?.ctx) return;
+  const asleep = ear.ctx.state !== "running";
+  $("mic").classList.toggle("ear", !asleep);
+  earText(asleep ? "Touchez l'écran une fois pour activer le micro." : `En écoute. Dites « ${$("keyword").value} », puis votre commande.`);
+  if (asleep) reply("Touchez l'écran une fois pour activer l'écoute.");
+}
+async function startEar() {
   clearTimeout(earWait);
-  $("mic").classList.toggle("ear", $("ear").checked);
-  if (!$("ear").checked) return earText("");
-  if (ear || recognition || speaking || document.hidden) return;
-  if (!Recognition) return earText("Ce navigateur ne gère pas la voix. Utilisez Chrome ou Edge.");
-  const mine = ear = new Recognition(), began = Date.now();
-  mine.lang = "fr-FR";
-  mine.continuous = true;
-  mine.maxAlternatives = 5;
-  mine.onresult = (e) => {
-    for (let i = e.resultIndex || 0; i < e.results.length; i++) if (e.results[i].isFinal) overheard([...e.results[i]].map((a) => a.transcript));
-  };
-  mine.onerror = (e) => {
-    if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) {
-      $("ear").checked = false;
-      $("mic").classList.remove("ear");
-      earText(MIC_ERRORS[e.error]);
-      reply(MIC_ERRORS[e.error]);
-    } else if (e.error === "network") earText(MIC_ERRORS.network);
-  };
-  mine.onend = () => {  // le navigateur coupe l'écoute de temps en temps : on la relance, moins vite si elle échoue
+  $("ear-test").hidden = !$("ear").checked;
+  if (!$("ear").checked) { $("mic").classList.remove("ear"); return earText(""); }
+  if (ear || recognition || document.hidden) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.AudioWorkletNode) return earText("Ce navigateur ne permet pas l'écoute permanente.");
+  const mine = ear = {};
+  try {
+    // Sans les traitements du navigateur : prévus pour les appels, ils effacent les voix éloignées.
+    mine.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } });
+    if (ear !== mine) return closeEar(mine);
+    mine.ctx = new AudioContext({ sampleRate: 16000 });
+    await mine.ctx.audioWorklet.addModule("/micro.js");
+    if (ear !== mine) return closeEar(mine);
+    mine.node = new AudioWorkletNode(mine.ctx, "micro");
+    mine.node.port.onmessage = ({ data }) => { if (ear !== mine) return; if (data.sound) heard(data.sound, data.seconds); else showLevel(data); };
+    mine.ctx.createMediaStreamSource(mine.stream).connect(mine.node).connect(mine.ctx.destination);
+    mine.stream.getAudioTracks()[0].onended = () => { if (ear === mine) { stopEar(); earWait = setTimeout(startEar, 2000); } };
+    mine.ctx.onstatechange = earReady;
+    setTimeout(() => { if (ear === mine) earReady(); }, 500);
+  } catch (e) {
+    closeEar(mine);
     if (ear !== mine) return;
     ear = null;
-    earDelay = Date.now() - began > 3000 ? 400 : Math.min(earDelay * 2, 30000);
-    if ($("ear").checked) earWait = setTimeout(startEar, earDelay);
-  };
-  try { mine.start(); earText(`En écoute. Dites « ${$("keyword").value} », puis votre commande.`); } catch { mine.onend(); }
+    $("mic").classList.remove("ear");
+    const message = { NotAllowedError: MIC_ERRORS["not-allowed"], NotFoundError: MIC_ERRORS["audio-capture"] }[e.name];
+    earText(message || "Le micro est déjà utilisé ou indisponible. Nouvel essai dans quelques secondes.");
+    if (message) reply(message); else earWait = setTimeout(startEar, 10000);
+  }
+}
+function closeEar(old) {
+  old.stream?.getTracks().forEach((t) => { t.onended = null; t.stop(); });
+  if (old.ctx) { old.ctx.onstatechange = null; old.ctx.close().catch(() => {}); }
 }
 function stopEar(then) {
   clearTimeout(earWait);
   const old = ear;
   ear = null;
-  if (!old) return then?.();
-  let called = false;
-  const next = () => { if (!called) { called = true; then?.(); } };
-  old.onresult = null;
-  old.onend = next;
-  setTimeout(next, 700);
-  old.abort();
+  if (old) closeEar(old);
+  then?.();
 }
-function overheard(texts) {
-  const found = texts.map((t) => afterKeyword(t, $("keyword").value)).filter((t) => t !== null);
-  const waiting = Date.now() < awakeUntil;
-  if (!found.length && !waiting) return;  // conversation ordinaire : ignorée
+addEventListener("pointerdown", () => { if (ear?.ctx?.state === "suspended") ear.ctx.resume(); });
+function showLevel({ level, speech }) {
+  if (view !== "reglages") return;
+  $("ear-level").style.width = `${Math.min(100, level * 4)}%`;
+  $("ear-level").classList.toggle("on", speech);
+}
+function chime() {
+  if (!ear?.ctx) return;
+  deafUntil = Date.now() + 350;
+  [660, 880].forEach((hz, i) => {
+    const note = ear.ctx.createOscillator(), volume = ear.ctx.createGain(), t = ear.ctx.currentTime + i * .1;
+    note.frequency.value = hz;
+    volume.gain.setValueAtTime(.12, t);
+    volume.gain.exponentialRampToValueAtTime(.001, t + .14);
+    note.connect(volume).connect(ear.ctx.destination);
+    note.start(t);
+    note.stop(t + .15);
+  });
+}
+function wakeUp(seconds) {
+  awakeUntil = Date.now() + seconds * 1000;
   lastActivity = Date.now();
   if ($("veille").open) $("veille").close();
-  const commands = (found.length ? found : texts).filter(Boolean);
-  awakeUntil = commands.length ? 0 : Date.now() + 8000;
-  if (commands.length) send(commands, { spoken: true });
-  else reply("Oui ? Je vous écoute.");
+  chime();
+}
+async function heard(sound, seconds) {
+  if (speaking || recognition || Date.now() < deafUntil || sending >= 2) return;
+  const awake = Date.now() - seconds * 1000 < awakeUntil;
+  sending++;
+  try {
+    const r = await fetch(`/api/listen?${new URLSearchParams({ keyword: $("keyword").value, awake })}`, {
+      method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Domotique": "1" }, body: sound,
+    });
+    if (r.status === 401) return location.replace("/connexion");
+    if (!r.ok) { if (r.status !== 429) $("ear-heard").textContent = (await r.json().catch(() => ({}))).detail || "L'écoute ne répond pas."; return; }
+    const { wake, text } = await r.json();
+    $("ear-heard").textContent = wake ? `Mot-clé reconnu${text ? ` : « ${text} »` : "."}` : text && awake ? `Commande reconnue : « ${text} »` : "Voix captée, sans mot-clé.";
+    if (speaking || !wake && !(awake && text)) return;  // conversation ordinaire : ignorée
+    if (!text) { reply("Oui ? Je vous écoute."); return wakeUp(8); }
+    awakeUntil = 0;
+    lastActivity = Date.now();
+    if ($("veille").open) $("veille").close();
+    send(text, { spoken: true });
+  } catch { $("ear-heard").textContent = "L'application ne répond pas."; } finally { sending--; }
 }
 $("keyword").value = localStorage.getItem("keyword") || "Ok Maison";
-$("keyword").addEventListener("change", () => {
-  const word = $("keyword").value.trim().replace(/\s+/g, " ");
-  if (word.split(" ").map(plain).join("").length < 5) {
-    $("keyword").value = localStorage.getItem("keyword") || "Ok Maison";
-    return reply("Choisissez un mot-clé d'au moins 5 lettres, sinon il se déclencherait tout seul.");
-  }
+$("keyword").addEventListener("change", async () => {
+  const word = $("keyword").value.trim().replace(/\s+/g, " "), old = localStorage.getItem("keyword") || "Ok Maison";
+  $("keyword").value = old;
+  if (word.replace(/[^\p{L}]/gu, "").length < 5) return reply("Choisissez un mot-clé d'au moins 5 lettres, sinon il se déclencherait tout seul.");
+  try {
+    const { unknown } = await api(`/api/keyword?${new URLSearchParams({ word })}`, undefined, "GET");
+    if (unknown.length) return reply(`Le micro ne connaît pas « ${unknown.join(" ")} ». Choisissez des mots français courants.`);
+  } catch (e) { return reply(e.message); }
   $("keyword").value = word;
   localStorage.setItem("keyword", word);
   reply(`Mot-clé enregistré : « ${word} ».`);
-  stopEar(startEar);
+  earReady();
 });
 $("ear").checked = localStorage.getItem("ear") === "yes";
 $("ear").addEventListener("change", () => {
   localStorage.setItem("ear", $("ear").checked ? "yes" : "no");
-  earDelay = 400;
   if ($("ear").checked) startEar(); else stopEar(startEar);
 });
 let context = "";
@@ -1218,7 +1237,7 @@ async function send(heard, { confirmed = false, spoken = false } = {}) {
     } else reply(r.reply, quote);
     context = r.question ? (r.reply.startsWith("Que dois-je") || !context ? text : `${context} ${text}`).slice(0, 200) : r.confirm ? context : "";
     // Après une question posée à voix haute, le micro se rouvre tout seul.
-    speak(r.reply, spoken && (r.confirm || r.question) ? () => { if (!recognition) listen(); } : undefined);
+    speak(r.reply, spoken && (r.confirm || r.question) ? () => { if (ear) wakeUp(10); else if (!recognition) listen(); } : undefined);
   } catch (e) { reply(e.message); speak(e.message); }
   setTimeout(refresh, 300);
 }
@@ -1231,6 +1250,7 @@ const MIC_ERRORS = {
 };
 function listen() {
   if (recognition) return recognition.stop();
+  if (ear?.ctx?.state === "running") { reply("Je vous écoute."); return wakeUp(10); }
   if (!Recognition) return reply("Ce navigateur ne gère pas la voix. Utilisez Chrome ou Edge, ou écrivez la commande dans Paramètres.");
   window.speechSynthesis?.cancel();
   speaking = 0;

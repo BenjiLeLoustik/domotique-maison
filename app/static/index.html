@@ -16,8 +16,7 @@
   <div id="links"></div>
   <div id="slider" hidden>
     <section id="accueil" aria-label="Maison">
-      <div id="climate"></div>
-      <div id="quick"></div>
+      <header class="top"><div id="climate"></div><div id="quick"></div></header>
       <div id="rooms"></div>
     </section>
     <section id="energie" aria-label="Énergie">
@@ -65,8 +64,9 @@
           <label class="setting"><span><strong>Écoute permanente</strong><small>L'application attend le mot-clé, sans toucher l'écran.</small></span><input type="checkbox" role="switch" class="switch" id="ear"></label>
           <label class="setting"><span><strong>Mot-clé</strong><small>À dire avant chaque commande.</small></span><input id="keyword" maxlength="30" autocomplete="off"></label>
           <label class="setting"><span><strong>Réponse à voix haute</strong><small>L'application répond en parlant.</small></span><input type="checkbox" role="switch" class="switch" id="speak"></label>
+          <div class="setting" id="ear-test" hidden><span><strong>Test du micro</strong><small id="ear-heard" aria-live="polite">Parlez d'où vous voulez : la barre doit bouger.</small></span><div class="level"><i id="ear-level"></i></div></div>
           <p id="ear-state" class="notice" aria-live="polite"></p>
-          <p class="soft note">Pendant l'écoute permanente, le navigateur envoie le son du micro à son service de reconnaissance vocale (Google pour Chrome). Ces réglages ne valent que pour cet écran.</p>
+          <p class="soft note">Le son est analysé par le serveur de l'application, seulement quand quelqu'un parle, puis oublié. Si l'écoute permanente est désactivée, le bouton micro utilise la reconnaissance du navigateur (Google pour Chrome). Ces réglages ne valent que pour cet écran.</p>
         </div>
         <div class="panel">
           <h2>Essayer une commande</h2>
