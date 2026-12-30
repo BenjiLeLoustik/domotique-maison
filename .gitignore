@@ -6,3 +6,4 @@ __pycache__/
 cle/*
 !cle/.gitkeep
 .idea/
+VPS_DEPLOYMENT
